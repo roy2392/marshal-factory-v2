@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, screenshotDir, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
+import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, TEST_ENV, screenshotDir, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
+import { azureTests } from "./azure-tests";
 import { AcpConnection } from "./acp";
 import type { AuthOf, HarnessProfile } from "./harness";
 import { type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, type ReportConnectionId } from "./core";
@@ -50,12 +51,15 @@ export async function runDriver(run: DriverRun): Promise<void> {
   let nextReply = 0;
 
   process.chdir(paths.dir);
+  const tests = input.auth.kind === "proxy" && input.auth.azure && profile.harness === "claude" && user && process.getuid?.() === 0
+    ? azureTests(input.cwd, paths.dir, user)
+    : null;
   const reports = await serveReports(basename(paths.socket), (request, reply) => {
     const replyTo = nextReply++;
     replies.set(replyTo, reply);
     record("report", request);
     dispatch({ kind: "report", request, replyTo });
-  });
+  }, undefined, tests?.run);
   chmodSync(paths.socket, user ? 0o660 : 0o600);
   if (user) chownSync(paths.socket, 0, user.gid);
 
@@ -165,13 +169,14 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);
   clearInterval(watchdog);
   clearInterval(poller);
   for (const reply of replies.values()) reply({ ok: false, error: "The turn has ended." });
+  await tests?.close();
   await reports.close();
   await sweepAgent();
   log.event(last, new Date());

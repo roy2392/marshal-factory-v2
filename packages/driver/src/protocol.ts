@@ -258,6 +258,14 @@ export const ReportRequest = z.discriminatedUnion("tool", [
 ]);
 export type ReportRequest = z.infer<typeof ReportRequest>;
 export type ReportReply = { ok: true; seq: number } | { ok: false; error: string };
+// Test calls share the local transport but cannot emit a stage or a PR request.
+export const TEST_ENV = "FACTORY_AZURE_TESTS";
+export const TestRequest = z.strictObject({
+  tool: z.literal("run_tests"),
+  args: z.strictObject({ path: z.string().max(220).regex(/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:test|spec)\.[jt]sx?$/) }),
+});
+export type TestRequest = z.infer<typeof TestRequest>;
+export type TestReply = { ok: boolean; output: string };
 export const REPORT_REQUEST_MAX_BYTES = 128 * 1024;
 export const REPORT_SOCKET_ENV = "FACTORY_REPORT_SOCKET";
 export const CHECKOUT_ENV = "FACTORY_CHECKOUT";

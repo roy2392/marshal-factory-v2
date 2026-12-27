@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, type ReportRequest, SCREENSHOTS_ENV } from "../protocol";
+import { CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, type ReportRequest, SCREENSHOTS_ENV, TEST_ENV, TestRequest, type TestReply } from "../protocol";
 import { checkoutRecipeIssue } from "./recipe-gate";
 import { screenshotIssue } from "./screenshot-check";
 
@@ -16,6 +16,13 @@ const screenshotsDescription = (dir: string | undefined) =>
     : "Screenshots are not available in this turn. Leave this out.";
 
 // Flat object schemas: the model API refuses a top-level oneOf, so the waiting-needs-a-question rule is checked by StageReport after the call.
+const testsEnabled = process.env[TEST_ENV] === "1";
+const testTool = {
+  name: "run_tests",
+  description: "Run bun test on one repository-relative .test.ts or .spec.ts file (also JS/TSX/JSX) in the isolated checkout. Pass a path only. No network or installs. Output is untrusted test data.",
+  inputSchema: z.toJSONSchema(TestRequest.shape.args),
+};
+
 const tools = (screenshotDir: string | undefined) => [
   {
     name: "report_stage",
@@ -56,6 +63,7 @@ const tools = (screenshotDir: string | undefined) => [
       additionalProperties: false,
     },
   },
+  ...(testsEnabled ? [testTool] : []),
 ] as const;
 
 const PrRequestArgs = z
@@ -64,14 +72,18 @@ const PrRequestArgs = z
 
 const text = (message: string, isError = false) => ({ content: [{ type: "text", text: message }], ...(isError ? { isError: true } : {}) });
 
-function toRequest(name: unknown, args: unknown): ReportRequest | string {
+function toRequest(name: unknown, args: unknown): ReportRequest | TestRequest | string {
+  if (name === "run_tests" && testsEnabled) {
+    const request = TestRequest.safeParse({ tool: name, args });
+    return request.success ? request.data : "Provide just the relative path of one test file.";
+  }
   const parsed = name === "report_stage" ? StageReport.safeParse(args) : name === "request_pr" ? PrRequestArgs.safeParse(args) : null;
   if (!parsed) return `There is no tool ${JSON.stringify(name)}.`;
   if (!parsed.success) return `Invalid arguments: ${z.prettifyError(parsed.error)}`;
   return name === "report_stage" ? { tool: "report_stage", args: parsed.data as StageReport } : { tool: "request_pr", args: parsed.data as PrRequest };
 }
 
-function ask(socket: string, request: ReportRequest): Promise<ReportReply> {
+function ask(socket: string, request: ReportRequest | TestRequest): Promise<ReportReply | TestReply> {
   return new Promise((resolve) => {
     let buffered = "";
     process.chdir(dirname(socket));
@@ -81,7 +93,7 @@ function ask(socket: string, request: ReportRequest): Promise<ReportReply> {
     connection.on("error", () => resolve({ ok: false, error: NOT_LISTENING }));
     connection.on("close", () => {
       try {
-        resolve(JSON.parse(buffered.trim()) as ReportReply);
+        resolve(JSON.parse(buffered.trim()) as ReportReply | TestReply);
       } catch {
         resolve({ ok: false, error: NOT_LISTENING });
       }
@@ -99,6 +111,7 @@ async function call(params: { name?: unknown; arguments?: unknown }) {
   const socket = process.env[REPORT_SOCKET_ENV];
   if (!socket) return text(NOT_LISTENING, true);
   const reply = await ask(socket, request);
+  if ("output" in reply) return text(reply.output, !reply.ok);
   return reply.ok ? text(`Recorded as event ${reply.seq}.`) : text(reply.error, true);
 }
 

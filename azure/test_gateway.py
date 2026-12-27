@@ -15,12 +15,14 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
             tools=[dict(name=name) for name in ("Read", "Edit", "Write", "mcp__factory__report_stage")],
         )
         validate(copy.deepcopy(base))
+        validate({**base, "tools": base["tools"] + [dict(name="mcp__factory__run_tests")]})
         for update in (
             dict(model="other"),
             dict(stream=False),
             dict(api_base="https://invalid"),
             dict(max_tokens=100000),
             dict(tools=base["tools"] + [dict(name="Bash")]),
+            dict(tools=base["tools"] + [dict(name="mcp__factory__run_shell")]),
             dict(messages=[dict(type="image")]),
             dict(cache_control=dict(ttl="1h")),
         ):

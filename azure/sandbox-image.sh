@@ -3,7 +3,9 @@
 set -euo pipefail
 [[ ${1:-} == --bake-private-disk && $(id -u) == 0 && $(uname -sm) == 'Linux x86_64' ]]
 [[ ! -e /opt/factory && ! -e /workspace ]] && ! id runner >/dev/null 2>&1 || exit 1
-for tool in node npm git runuser flock prlimit timeout python3; do command -v "$tool" >/dev/null; done
+for tool in node npm git runuser flock setpriv prlimit timeout python3; do command -v "$tool" >/dev/null; done
+if getent passwd 65532 || getent group 65532; then echo 'Reserve UID and GID 65532 for tests' >&2; exit 1; fi
+/usr/bin/python3 -I -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")'
 node -e 'if (Number(process.versions.node.split(".")[0]) !== 24) process.exit(1)'
 base="$(dirname "$0")/../packages/sandbox/provision/base.sh"
 install -d -m 0755 /opt/factory /workspace

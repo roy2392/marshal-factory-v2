@@ -60,6 +60,7 @@ def validate(body):
             "Grep",
             "mcp__factory__report_stage",
             "mcp__factory__request_pr",
+            "mcp__factory__run_tests",
         }
     )
     check(all(isinstance(t, dict) and not t.get("type") for t in body.get("tools", [])))
