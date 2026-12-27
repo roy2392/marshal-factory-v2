@@ -10,6 +10,7 @@ param postgresSubnet string
 param postgresZone string
 param sandboxGroup string
 param postgresAdmin string
+param postgresBurstableSku string = 'Standard_B2als_v2'
 @secure()
 param postgresPassword string
 
@@ -24,6 +25,7 @@ resource group 'Microsoft.App/sandboxGroups@2026-07-01' existing = {
   name: sandboxGroup
 }
 resource link 'Microsoft.App/sandboxGroups/vnetConnections@2026-07-01' = {
+  location: location
   parent: group
   name: '${prefix}-private'
   properties: {
@@ -53,7 +55,7 @@ module internalDns './private-dns.bicep' = {
 resource database 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: '${prefix}-pg-${unique}'
   location: location
-  sku: { name: 'Standard_B2s', tier: 'Burstable' }
+  sku: { name: postgresBurstableSku, tier: 'Burstable' }
   properties: {
     administratorLogin: postgresAdmin
     administratorLoginPassword: postgresPassword

@@ -52,6 +52,8 @@ def policy(url, repositories):
                 rule(f"read-{i}", "github.com", f"/{repo}.git/git-upload-pack", "POST"),
             ]
         )
+    # Full inspection blocks non-HTTP traffic. An additional raw TCP default
+    # deny also blocks the TLS connections before the HTTP rules can run.
     return m.EgressPolicy(
         http=m.EgressHttpPolicy(
             default_action="Deny",
@@ -59,7 +61,6 @@ def policy(url, repositories):
             traffic_inspection="Full",
             rules=rules,
         ),
-        transport_rules=m.EgressTransportPolicy(default_action="Deny", rules=[]),
     )
 
 
@@ -90,10 +91,18 @@ def execute(client, command):
 def verify(box, info, desired, link):
     if info.customer_vnet_connection_name != link or info.ports or info.connections:
         raise RuntimeError("unexpected sandbox access")
-    actual = box.get_egress_policy()
-    for key in ("http", "transport_rules"):
-        if getattr(actual, key) != getattr(desired, key):
-            raise RuntimeError("egress mismatch")
+    # Azure mirrors HTTP settings at the legacy top level and fills empty host lists.
+    # Accept only those defaults and exact mirrors. Check all transport and HTTP rules.
+    actual = box.get_egress_policy().as_dict()
+    expected = desired.as_dict()
+    for section in (actual, actual.get("http", {})):
+        if section.get("hostRules") == []:
+            section.pop("hostRules")
+    for key in ("defaultAction", "enforcementMode", "rules", "trafficInspection"):
+        if key in actual and actual[key] == expected["http"][key]:
+            actual.pop(key)
+    if actual != expected:
+        raise RuntimeError("egress mismatch")
 
 
 def run(group, request):

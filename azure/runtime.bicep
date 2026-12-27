@@ -14,7 +14,8 @@ param busName string
 param inferenceAppId string
 param installationId string
 param ownerLogin string
-param oauthClientId string
+@description('Leave empty to stage worker and gateway before GitHub OAuth registration.')
+param oauthClientId string = ''
 param inferenceSecretName string
 param factoryImageDigest string
 param gatewayImageDigest string
@@ -137,7 +138,7 @@ var config = [
   }
 ]
 module services './workload.bicep' = [
-  for (role, i) in roles: {
+  for (role, i) in roles: if (role != 'web' || !empty(oauthClientId)) {
     name: '${prefix}-${role}'
     params: {
       location: location

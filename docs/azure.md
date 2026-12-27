@@ -46,6 +46,14 @@ These templates create chargeable resources, including a Premium Service Bus nam
 
 ## Verification and operations
 
+Choose a supported Burstable SKU in the target region with `postgresBurstableSku`. To stage only the backend during initial setup, omit `oauthClientId`. This skips the web deployment and does not disable an existing web app. Supply the client ID and the login secret for the subsequent dashboard deployment.
+
+Before running an agent, verify outbound access from a fresh sandbox using the exact deployed disk and VNet connection. Use enforced full inspection with HTTP default deny. [Microsoft documents that full inspection blocks non-HTTP traffic](https://learn.microsoft.com/en-us/azure/container-apps/sandboxes-egress-policies#traffic-inspection). A separate blanket TCP deny can also block approved HTTPS before the HTTP rules run. Verify all of the following after any policy or SDK change.
+
+- Git can read the approved fork. A different repository and the push endpoint are blocked.
+- An unauthenticated POST to the private Messages endpoint reaches the gateway and returns 401. Other gateway routes, direct Copilot, the GitHub API and Key Vault are blocked.
+- The sandbox cannot connect to the PostgreSQL or Service Bus data ports or acquire a managed identity. Check the sandbox egress decisions and delete the probe sandbox.
+
 Run the normal frozen install, typecheck, lint, Bun suite and production web build. Compile both Bicep entry points with outputs outside the checkout. Run the tests in [test_sandbox.py](../azure/test_sandbox.py) with the factory image SDK and [test_gateway.py](../azure/test_gateway.py) with the gateway dependencies. Setting `TEST_LEDGER_URL` to a disposable localhost PostgreSQL URL enables the concurrency and uncertain-settlement check. It creates and drops an isolated schema.
 
 For a local dashboard replay, use the [verify procedure](../.claude/skills/verify/SKILL.md) with a disposable, migrated localhost database and the three test roles and grants above. Use a clean temporary home and a scratch root under `/tmp`. Configure `FACTORY_PLATFORM=azure`, `FACTORY_AZURE_REPLAY=1`, `RENDER_USE_LOCAL_DEV=true`, `FACTORY_LOCAL_SANDBOX_ROOT` and `AZURE_LITELLM_URL=http://127.0.0.1:4177` for the fixture only. Put the pinned Claude ACP binary on PATH. Run the following in separate processes using the same database and temporary verify directory.

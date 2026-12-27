@@ -1,3 +1,4 @@
+from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -15,11 +16,38 @@ ENV = dict(
 
 
 class Boundary(unittest.TestCase):
+    def test_accept_only_exact_legacy_http_mirrors_and_empty_host_lists(self):
+        desired = policy(ORIGIN, "acme/demo")
+        response = desired.as_dict()
+        response.update(deepcopy(response["http"]))
+        response["hostRules"] = []
+        response["http"]["hostRules"] = []
+        info = SimpleNamespace(customer_vnet_connection_name="link", ports=[], connections=[])
+        box = MagicMock()
+        actual = box.get_egress_policy.return_value.as_dict
+        actual.return_value = deepcopy(response)
+        verify(box, info, desired, "link")
+        for section, key, value in (
+            (None, "defaultAction", "Allow"),
+            (None, "rules", []),
+            (None, "hostRules", [{"host": "*"}]),
+            ("http", "hostRules", [{"host": "*"}]),
+            ("http", "trafficInspection", "Partial"),
+            (None, "transportRules", {"defaultAction": "Allow", "rules": []}),
+        ):
+            with self.subTest(section=section, key=key):
+                changed = deepcopy(response)
+                (changed[section] if section else changed)[key] = value
+                actual.return_value = changed
+                with self.assertRaisesRegex(RuntimeError, "egress mismatch"):
+                    verify(box, info, desired, "link")
+
     def test_sdk_accepts_deny_by_default(self):
         desired = policy(ORIGIN, "acme/demo")
         validate_egress_policy(desired)
         self.assertEqual(desired.http.default_action, "Deny")
-        self.assertEqual(desired.transport_rules.default_action, "Deny")
+        self.assertIsNone(desired.transport_rules)
+        self.assertEqual(desired.http.enforcement_mode, "Enforced")
         self.assertEqual(
             [r.match.path for r in desired.http.rules],
             ["/v1/messages", "/acme/demo.git/info/refs", "/acme/demo.git/git-upload-pack"],
