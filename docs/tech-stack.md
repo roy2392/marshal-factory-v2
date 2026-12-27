@@ -1,5 +1,7 @@
 # Software Factory V2: Tech Stack
 
+For the optional Container Apps, PostgreSQL, Service Bus and LiteLLM runtime, see [Azure execution](azure.md).
+
 Status: living reference. Last verified against package.json files on 2026-12-07.
 
 Companion to [prd.md](../prd.md) and [architecture.md](architecture.md). The baseline is V1's stack, with Neon, Vercel, Modal and T3 replaced by Render.

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { DRIVER_PROTOCOL, type TurnInput } from "../protocol";
 import { classify, readLines } from "./acp";
-import { HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
+import { azureProfile, HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
 import { ASK_QUESTION_SKIP, type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, lineDelta, MODEL_RETRIES_MAX, type McpServer } from "./core";
 import { TURN_LIMITS } from "./limits";
 import { fileURLToPath } from "node:url";
@@ -260,6 +260,18 @@ describe("driverStep lifecycle", () => {
     expect(h.feed({ kind: "report", request: { tool: "request_pr", args: { title: "t", body: "" } }, replyTo: 8 })).toEqual([
       { kind: "reportError", replyTo: 8, error: "The turn has ended." },
     ]);
+  });
+
+  test("Azure never takes an escalation option, even when ACP offers allow_always", () => {
+    const h = new Harness();
+    const profile=azureProfile(CLAUDE);
+    expect(profile.modeAfterNew).toBe("default");
+    expect(()=>azureProfile(HARNESS_PROFILES.codex)).toThrow();
+    h.feed({kind:"boot",input:INPUT,profile,mcp:MCP,now:0});
+    const out=h.feed({kind:"acp.permission",request:"grant",toolCall:{toolCallId:"t9",title:"Bash"},
+      options:[{optionId:"yes",kind:"allow_always"},{optionId:"once",kind:"allow_once"}]});
+    expect(out.at(-1)).toEqual({kind:"acp.permissionReply",request:"grant",optionId:null});
+    expect(h.events.at(-1)).toMatchObject({type:"permission.decided",payload:{decision:"deny"}});
   });
 
   test("a permission request takes the first allow option and is logged", () => {

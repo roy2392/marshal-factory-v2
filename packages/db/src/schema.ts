@@ -723,3 +723,37 @@ export const retentionCursor = pgTable(
   },
   (t) => [check("retention_cursor_one_row", sql`${t.id} = 'retention'`)],
 );
+
+// Delivery metadata is operational state, independent of the replayable event projections.
+export const azureRuns = pgTable("azure_runs", {
+  id: uuid("id").primaryKey(),
+  task: text("task").notNull(),
+  args: jsonb("args").notNull(),
+  dedupe: text("dedupe").notNull().unique(),
+  state: text("state").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  lease: uuid("lease"),
+  review: jsonb("review"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  available: timestamp("available", { withTimezone: true }).notNull().defaultNow(),
+  publishAt: timestamp("publish_at", { withTimezone: true }).notNull().defaultNow(),
+  created: timestamp("created", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("azure_publish").on(t.publishAt).where(sql`${t.state} in ('pending','running')`),
+  check("azure_run_state", sql`${t.state} in ('pending','running','failed','succeeded','canceled')`),
+]);
+
+export const azureTurns = pgTable("azure_turns", {
+  turn: text("turn").primaryKey(),
+  fingerprint: text("fingerprint").notNull().unique(),
+  created: timestamp("created", {withTimezone:true}).notNull().defaultNow(),
+});
+
+export const azureSandboxes = pgTable("azure_sandboxes", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  remote: text("remote").notNull().unique(),
+  created: timestamp("created", {withTimezone:true}).notNull().defaultNow(),
+  ended: timestamp("ended", {withTimezone:true}),
+}, t => [index("azure_sandbox_name").on(t.name)]);

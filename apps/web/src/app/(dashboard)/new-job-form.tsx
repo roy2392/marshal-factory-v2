@@ -56,10 +56,11 @@ const pill = "cursor-pointer outline-none transition-[background-color,border-co
 const IME_CONFIRM_MS = 100;
 
 /** `configure` is whether this person may change settings, so the composer links to the repo and harness pages. `notice` sits under the greeting. */
-export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice }: { submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
+export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice, azure = false }: { azure?:boolean; submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
   const reduce = useReducedMotion();
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
+    if(azure) return {harness:"claude",model:"claude-sonnet-5-5"};
     const chosen = repos.find((option) => option.fullName === fullName)?.preset ?? workspace;
     if (usable(chosen.harness, connected)) return chosen;
     return { harness: HARNESS_IDS.find((id) => usable(id, connected)) ?? chosen.harness, model: null };
@@ -253,7 +254,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
           <div className="flex items-center gap-1 p-2 ps-2.5">
             <input type="hidden" name="harness" value={harness} />
             <input type="hidden" name="model" value={model} />
-            <Select
+            {azure ? <span className="flex items-center gap-1.5 px-2 text-xs"><HarnessLogo harness="claude" className="size-3.5" />Claude Code · Sonnet 5.5 via Copilot</span> : <Select
               value={choiceOf(harness, model)}
               readOnly={pending}
               onValueChange={(value) => {
@@ -291,8 +292,8 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                   );
                 })}
               </SelectPopup>
-            </Select>
-            {unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
+            </Select>}
+            {!azure && unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
             <div className="ms-auto flex shrink-0 items-center gap-1">
               <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
                 <AnimatePresence initial={false} mode="popLayout">

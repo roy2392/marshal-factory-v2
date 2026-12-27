@@ -1,5 +1,7 @@
 # Software Factory V2: Architecture
 
+The [Azure runtime](azure.md) replaces the Render execution and inference paths when `FACTORY_PLATFORM=azure`. It shares the event store and uses separate deployment infrastructure.
+
 Companion to [prd.md](../prd.md). This document says how V2 is built. Library choices are in [tech-stack.md](tech-stack.md), and V1 reuse is in [v1-port-map.md](archive/v1-port-map.md).
 
 Status: living reference. Last verified against the code on 2026-12-13.

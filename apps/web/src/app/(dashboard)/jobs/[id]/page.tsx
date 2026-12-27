@@ -1,6 +1,7 @@
 import { JobId } from "@factory/core";
 import { jobTitle, loadPrunedJob, resolveActors } from "@factory/db";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { jobTabOf } from "@/components/job/job-tab";
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
-  await requirePrincipal();
+  const me = await requirePrincipal();
   const job = JobId.safeParse(decodeURIComponent((await params).id));
   if (!job.success) notFound();
   const readAt = new Date();
@@ -41,7 +42,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   }
   const names = await resolveActors(db().db, [...new Set(view.activity.map((a) => a.actor))]);
   return (
-    <Page parent={JOBS} crumb={view.title ?? "Job"} bleed>
+    <Page parent={JOBS} crumb={view.title ?? "Job"} actions={process.env.FACTORY_PLATFORM === "azure" && me.role === "owner" ? <Link className="text-sm underline" href={`/jobs/${encodeURIComponent(job.data)}/publication`}>Review publication</Link> : undefined} bleed>
       <ActorNamesProvider names={names}>
         <JobLive job={job.data} initial={view} initialTab={jobTabOf((await searchParams).tab)} readAt={readAt.getTime()} />
       </ActorNamesProvider>

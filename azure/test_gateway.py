@@ -1,0 +1,113 @@
+import copy
+import unittest
+from unittest.mock import AsyncMock
+
+from gateway import Denied, MAX_BODY, MODEL, Meter, gated, price, validate
+
+
+class Gateway(unittest.IsolatedAsyncioTestCase):
+    def test_model_and_tool_admission(self):
+        base = dict(
+            model=MODEL,
+            stream=True,
+            max_tokens=1024,
+            messages=[{"role": "user", "content": "hi"}],
+            tools=[dict(name=name) for name in ("Read", "Edit", "Write", "mcp__factory__report_stage")],
+        )
+        validate(copy.deepcopy(base))
+        for update in (
+            dict(model="other"),
+            dict(stream=False),
+            dict(api_base="https://invalid"),
+            dict(max_tokens=100000),
+            dict(tools=base["tools"] + [dict(name="Bash")]),
+            dict(messages=[dict(type="image")]),
+            dict(cache_control=dict(ttl="1h")),
+        ):
+            with self.subTest(fields=list(update)), self.assertRaises(Denied):
+                validate({**base, **update})
+
+    def test_fragmented_usage_requires_terminal_event(self):
+        meter = Meter()
+        for chunk in [
+            b'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}\r\n',
+            b'data: {"type":"message_delta","usa',
+            b'ge":{"output_tokens":4}}\n',
+        ]:
+            meter.add(chunk)
+        self.assertFalse(meter.done)
+        meter.add(b'data: {"type":"message_stop"}\n')
+        self.assertTrue(meter.done)
+        self.assertEqual(price(meter.usage), 64000)
+        with self.assertRaises(Denied):
+            Meter().add(b'data: {"type":"error"}\n')
+        with self.assertRaises(Denied):
+            price(dict(input_tokens=-1, output_tokens=0))
+
+    async def test_private_routes_and_malformed_auth_never_reach_litellm(self):
+        proxy = AsyncMock()
+        app = gated(proxy, "invalid", "fixture", 1)
+        header = (b"authorization", b"Bearer sft1.test." + b"a" * 43)
+        for path, headers, data, status in [
+            ("/health", [], b"", 404),
+            ("/v1/messages", [], b"", 401),
+            ("/v1/messages", [header, header], b"", 401),
+            ("/v1/messages", [header], b"x" * (MAX_BODY + 1), 413),
+            ("/v1/messages", [header], b"{}", 403),
+        ]:
+            send = AsyncMock()
+            await app(
+                dict(type="http", method="POST", path=path, headers=headers),
+                AsyncMock(return_value=dict(type="http.request", body=data)),
+                send,
+            )
+            self.assertEqual(send.await_args_list[0].args[0]["status"], status)
+        proxy.assert_not_awaited()
+
+
+class Ledger(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_gate_and_unsettled_call(self):
+        import os
+        import asyncio
+        import uuid
+        import psycopg
+        from gateway import reserve, settle
+
+        url = os.environ.get("TEST_LEDGER_URL", "")
+        if not url.startswith("postgres://localhost:"):
+            self.skipTest("set TEST_LEDGER_URL for a disposable localhost database")
+        name = "gate_" + uuid.uuid4().hex
+        dsn = psycopg.conninfo.make_conninfo(url, options="-csearch_path=" + name)
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute("create schema " + name)
+            try:
+                conn.execute("set search_path to " + name)
+                conn.execute("""create table turns(id text,job text);
+                  create table marshal_active_turns(id text,job text,fingerprint text);
+                  create table llm_calls(id text primary key,turn_id text,endpoint text,model text,
+                   cost_nano_usd bigint,end_reason text,usage jsonb,settled_at timestamptz, upstream_status int);
+                  insert into turns values ('turn','job');
+                  insert into marshal_active_turns values ('turn','job','active')""")
+
+                async def admit(text, budget=100000000):
+                    return await reserve(dsn, "active", dict(messages=[text], max_tokens=8), 100, budget)
+
+                with self.assertRaises(Denied):
+                    await admit("budget", 1)
+                results = await asyncio.gather(admit("a"), admit("a"), return_exceptions=True)
+                self.assertEqual(sum(isinstance(r, Denied) for r in results), 1)
+                winner = next(r for r in results if isinstance(r, str))
+                with self.assertRaises(Denied):
+                    await admit("changed")
+                await settle(dsn, winner, dict(input_tokens=12, output_tokens=4))
+                self.assertEqual(
+                    conn.execute("select usage->>'input',cost_nano_usd from llm_calls").fetchone(),
+                    ("12", 64000),
+                )
+                with self.assertRaises(Denied):
+                    await admit("a")
+                conn.execute("delete from marshal_active_turns")
+                with self.assertRaises(Denied):
+                    await admit("revoked")
+            finally:
+                conn.execute("drop schema " + name + " cascade")

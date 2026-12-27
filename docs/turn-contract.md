@@ -1,5 +1,7 @@
 # The turn contract: Phase 1 steps 4 to 7 (synthesis)
 
+The [Azure profile](azure.md) keeps ACP and the turn cursor. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
+
 One line: **the turn stream in Postgres is the only cursor.** The driver numbers every line of its log (`seq` 1, 2, 3, …). The ingester stores line `seq` on stream `turn:<turnId>` at stream version `seq`, so a duplicate hits an idempotency key and a gap hits a version fence. A retried or second task asks the database for the stream head and follows from there. The task is a pure step machine over facts, and every side effect has its fact on the attempt stream before or after it, as the table in §4.2 says.
 
 Grounded in `main` at `72d9bb5` plus step 3 on `phase-1-sandbox` (`bbbff0b`): `packages/sandbox/src/{client,api,base-snapshot}.ts`, `packages/sandbox/provision/base.sh`, `packages/core/src/{ids,stages,turns,branch}.ts`, `packages/db/src/{store,read,streams,catalog,projections,schema,base-snapshots}.ts`, `packages/testing/src/sandbox.ts`, `apps/workflows/src/{index,base-snapshot}.ts`, `@renderinc/sdk` 1.10.0 type declarations, `docs/architecture.md`, `docs/spikes/02-live-results.md`, and the S4 measurements from 2026-11-24.

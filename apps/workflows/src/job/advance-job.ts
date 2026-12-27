@@ -57,6 +57,7 @@ async function advance(deps: JobDeps, input: AdvanceInput, at: { step: string })
   for (let n = 0; n < MAX_STEPS_PER_RUN; ) {
     at.step = "load";
     const progress = await loadJobProgress(deps.db, input.job, deps.maxRunning, { keptSandboxMs: deps.keptSandboxMs });
+    if (deps.requireHumanReview && progress.policy.autonomy === "auto") progress.policy.autonomy = "trial";
     at.step = "decide";
     const step = nextJobStep(progress, reads, deps.clock());
     at.step = step.kind;

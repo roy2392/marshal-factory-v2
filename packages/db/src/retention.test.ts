@@ -374,6 +374,6 @@ describeDb("retention on Postgres", () => {
     const { rows } = await pg.db.execute<{ table_name: string }>(sql`
       select distinct table_name from information_schema.columns
       where table_schema = 'public' and column_name ~ '^(job|turn)(_id)?$' and table_name not like 'pruned_%' order by table_name`);
-    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["attempts", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "slack_messages", "turns"]);
+    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["attempts", "azure_turns", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "slack_messages", "turns"]);
   });
 });

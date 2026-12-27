@@ -80,7 +80,7 @@ export const readLoginFileCommand = (credsRoot: string, provider: LoginProviderI
   `${user ? `runuser -u ${quote(user)} -- ` : ""}sh -c '[ -f "$1" ] || exit ${LOGIN_FILE_ABSENT}; head -c ${LOGIN_TEXT_MAX + 1} "$1"' sh ${quote(loginFilePath(credsRoot, provider))}`;
 
 export const TurnAuth = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("proxy"), base_url: z.url({ protocol: /^https?$/ }), token: z.string().regex(new RegExp(`^${LLM_TOKEN_PATTERN.source}$`), "expected a turn token") }),
+  z.strictObject({ kind: z.literal("proxy"), azure: z.literal(true).optional(), base_url: z.url({ protocol: /^https?$/ }), token: z.string().regex(new RegExp(`^${LLM_TOKEN_PATTERN.source}$`), "expected a turn token") }),
   z.strictObject({ kind: z.literal("api_key"), value: z.string().min(API_KEY_LIMITS.min).max(API_KEY_LIMITS.max) }),
   z.strictObject({ kind: z.literal("file"), text: LoginText }),
   z.strictObject({ kind: z.literal("oauth_token"), value: z.string().max(API_KEY_LIMITS.max).regex(SETUP_TOKEN_PATTERN, "expected a claude setup-token token") }),

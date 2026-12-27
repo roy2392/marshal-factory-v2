@@ -22,6 +22,7 @@ export type NewJobForm = z.infer<typeof NewJobForm>;
 export const harnessConnected = async (db: Db, harness: HarnessId): Promise<boolean> => turnCredentialSource(harness, await connectionMethod(db, harness), null) !== null;
 
 export async function notConnected(db: Db, form: NewJobForm): Promise<string | null> {
+  if (process.env.FACTORY_PLATFORM === "azure" && ((form.harness && form.harness !== "claude") || (form.model && form.model !== "claude-sonnet-5-5"))) return "Azure currently supports Claude Code with Sonnet 5.5 only.";
   if (form.harness === undefined || (await harnessConnected(db, form.harness))) return null;
   return `${HARNESSES[form.harness].label} is not connected. Connect it on the Connect page first.`;
 }
@@ -35,5 +36,5 @@ export const START_REFUSALS: Readonly<Record<IntakeRefusal, (form: NewJobForm) =
 };
 
 export function startJob(deps: IntakeDeps, me: Principal, form: NewJobForm): Promise<IntakeResult> {
-  return intake(deps, { source: "dashboard", externalId: uuidOf(form.submissionId, form.task), task: form.task, repo: form.repo, by: me.actor, harness: form.harness, model: form.model });
+  return intake(deps, { source: "dashboard", externalId: uuidOf(form.submissionId, form.task), task: form.task, repo: form.repo, by: me.actor, ...(process.env.FACTORY_PLATFORM === "azure" ? { harness: "claude" as const, model: "claude-sonnet-5-5" } : {harness:form.harness, model:form.model}) });
 }

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { llmCostNanoUsd, llmReserveNanoUsd, NO_LLM_USAGE, RepoFullName, SandboxId, SnapshotId, TurnId } from "@factory/core";
 import { claimJob, closeLlmAccess, createDatabase, type Database, llmTurnToken, loadTurnProgress, recordTurnFact, schema, sealingKeysFrom, seedRepo, type TurnFact } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
@@ -781,7 +782,7 @@ describeDb("the LLM proxy", () => {
       const turns = await Promise.all([...new Set(calls.map((c) => c.turn))].map(async (t) => [t, await runningTurn()] as const));
       const tokenOf = new Map(turns.map(([t, turn]) => [t, llmTurnToken(key, turn)]));
       const input: Probe = { databaseUrl: database.url, encryptionKey: ENCRYPTION_KEY, calls: calls.map(({ turn, ...call }) => ({ ...call, token: tokenOf.get(turn)! })) };
-      const child = Bun.spawn([process.execPath, new URL("./fixtures/memory-probe.ts", import.meta.url).pathname], { env: { ...process.env, PROBE: JSON.stringify(input) }, stdout: "pipe", stderr: "pipe" });
+      const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./fixtures/memory-probe.ts", import.meta.url))], { env: { ...process.env, PROBE: JSON.stringify(input) }, stdout: "pipe", stderr: "pipe" });
       const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
       if (code !== 0) throw new Error(`the memory probe exited ${code}: ${err.slice(-2_000)}`);
       const result: ProbeResult = JSON.parse(out.trim().split("\n").at(-1)!);

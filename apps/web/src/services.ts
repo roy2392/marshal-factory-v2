@@ -1,11 +1,12 @@
 import { type BoardCard, boardCard, localWorkflowsRequested, type TaskStarter } from "@factory/core";
-import { createDatabase, type Database, listBoard, type SealingKeys, sealingKeysFrom } from "@factory/db";
+import { azureTasks, createDatabase, type Database, listBoard, type SealingKeys, sealingKeysFrom } from "@factory/db";
 import { createLens, LENS_LIMITS, type Lens, type LensOptions, loadLensScript } from "@factory/driver/lens";
 import { localSandboxRoot, renderSandboxApi, renderTasks, resolveWorkspaceId, workflowSlug } from "@factory/sandbox";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type pg from "pg";
+import { azureLens } from "./lens/azure-lens";
 import { localLens } from "./lens/local-lens";
 import { lensReads, type LensReads } from "./lens/reads";
 import { BOARD_TIMING } from "./live/board-stream";
@@ -48,6 +49,7 @@ export function liveBoard(): SharedRead<BoardCard[]> {
 let starter: Promise<TaskStarter> | undefined;
 
 export function tasks(): Promise<TaskStarter> {
+  if (process.env.FACTORY_PLATFORM === "azure") return Promise.resolve(azureTasks(db().pool));
   const apiKey = env("RENDER_API_KEY");
   starter ??= workflowSlug(apiKey, process.env).then((slug) => renderTasks(apiKey, slug, { localDev: localWorkflowsRequested(process.env) }));
   starter.catch(() => {
@@ -74,6 +76,7 @@ async function renderLens(opts: LensOptions): Promise<Lens> {
 /** Locally the sandboxes are the local workflow server's directories, so the Lens reads them there instead of on Render. */
 export function lens(): Promise<Lens> {
   const opts: LensOptions = { clock: () => new Date(), script: () => loadLensScript(lensDist()) };
+  if (process.env.FACTORY_PLATFORM === "azure" && !process.env.FACTORY_AZURE_REPLAY) return Promise.resolve(azureLens());
   sandboxLens ??= localWorkflowsRequested(process.env) ? Promise.resolve(localLens(localSandboxRoot(process.env), opts)) : renderLens(opts);
   sandboxLens.catch(() => {
     sandboxLens = undefined;

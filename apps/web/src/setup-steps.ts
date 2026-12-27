@@ -5,5 +5,5 @@ import { db, sealingKey } from "./services";
 
 export async function setupSteps(): Promise<SetupStep[]> {
   const me = await requirePrincipal();
-  return setupChecklist(await loadSetupFacts(db().db, sealingKey(), Boolean(process.env.ANTHROPIC_API_KEY), me.id));
+  return setupChecklist(await loadSetupFacts(db().db, sealingKey(), process.env.FACTORY_PLATFORM === "azure" || Boolean(process.env.ANTHROPIC_API_KEY), me.id));
 }

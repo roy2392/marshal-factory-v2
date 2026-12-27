@@ -14,6 +14,10 @@ export type JobPolicy = { kind: "ready"; policy: NetworkPolicy; credential: Cred
 
 export async function jobPolicy(deps: TurnDeps, p: TurnProgress): Promise<JobPolicy> {
   const { harness } = p.job;
+  if (deps.llm.azureGrant) {
+    if (harness !== "claude" || (p.turn.model && p.turn.model !== "claude-sonnet-5-5")) return {kind:"not_connected"};
+    return {kind:"ready",policy:deps.networkPolicy,credential:"proxy"};
+  }
   const credential = turnCredentialSource(harness, await deps.connections.method(harness), null);
   if (!credential) return { kind: "not_connected" };
   const recipeHosts = p.setup.state === "none" ? [] : recipeEgress(await loadPinnedRecipe(deps.db, p.setup.recipe));
@@ -27,6 +31,12 @@ export type TurnCredential = { kind: "ready"; source: CredentialSource; auth: Tu
 
 export async function turnCredential(deps: TurnDeps, p: TurnProgress): Promise<TurnCredential> {
   const { harness } = p.job;
+  if (deps.llm.azureGrant) {
+    if (harness !== "claude" || (p.turn.model && p.turn.model !== "claude-sonnet-5-5")) return {kind:"not_connected"};
+    const token=deps.llm.tokenFor(p.turn.id);
+    await deps.llm.azureGrant(p.turn.id,token);
+    return {kind:"ready",source:"proxy",auth:{kind:"proxy",azure:true,base_url:deps.llm.baseUrl,token},loginSignedInAt:null};
+  }
   const opened = await deps.connections.open(harness);
   const stored = opened?.secret.method ?? null;
   const source = turnCredentialSource(harness, stored, p.sandbox.state === "attached" ? p.sandbox.credential : null);

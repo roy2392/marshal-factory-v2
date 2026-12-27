@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const me = await requirePrincipal();
+  const azure = process.env.FACTORY_PLATFORM === "azure";
   const mayChangeSettings = can(me.role, "change_settings");
   const [connections, repos, settings, steps] = await Promise.all([listConnections(db().db), listRepos(db().db), loadSettings(db().db), mayChangeSettings ? setupSteps() : []]);
   const next = homeSetupStep(steps);
@@ -34,8 +35,8 @@ export default async function Home() {
       <section aria-label="New job" className="flex flex-col">
         {enabled.length > 0 ? (
           <>
-            <NewJobForm submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
-            <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>
+            <NewJobForm azure={azure} submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
+            {azure ? <p className="mt-6 text-center text-xs text-muted-foreground">Azure sandbox · Owner approval required before merge</p> : <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>}
           </>
         ) : (
           <>

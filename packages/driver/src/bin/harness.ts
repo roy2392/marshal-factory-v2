@@ -19,6 +19,7 @@ export type HarnessProfile = {
   credentials: ProfileCredentials;
   model: ModelSetting;
   modeAfterNew: string | null;
+  denyPermissionRequests?: boolean;
   user: string | null;
   cancelGraceMs: number;
   sessionMeta: SessionMeta | null;
@@ -150,3 +151,24 @@ export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { h
     sessionMeta: null,
   },
 };
+
+/** Only explicit tool grants are usable. ACP escalation attempts receive no allow option. */
+export function azureProfile(profile: HarnessProfile): HarnessProfile {
+  if (profile.harness !== "claude") throw new Error("unsupported Azure harness");
+  const files = ["Read", "Edit", "Write", "Glob", "Grep"];
+  return {
+    ...profile,
+    modeAfterNew: "default",
+    denyPermissionRequests: true,
+    env: (dir) => ({...profile.env(dir), ...CLAUDE_DIRECT, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS:"1",
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY:"1",CLAUDE_CODE_DISABLE_1M_CONTEXT:"1",CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS:"1",
+      CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION:"false",ENABLE_TOOL_SEARCH:"false",CLAUDE_CODE_MAX_OUTPUT_TOKENS:"4096",
+      CLAUDE_CODE_MAX_RETRIES:"0",CLAUDE_CODE_DISABLE_FAST_MODE:"1",DISABLE_PROMPT_CACHING:"1"}),
+    sessionMeta: {claudeCode:{options:{
+      tools: files, allowedTools: [...files,"mcp__factory__report_stage","mcp__factory__request_pr"],
+      allowDangerouslySkipPermissions:false, settingSources:[], plugins:[], skills:[], strictMcpConfig:true,
+      promptSuggestions:false, effort:"low",
+      appendSystemPrompt:"Report progress and questions via factory MCP report_stage. Request a pull request through factory MCP request_pr only after verification. Never attempt a merge.",
+    }}},
+  };
+}

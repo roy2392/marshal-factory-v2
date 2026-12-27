@@ -36,6 +36,7 @@ export type WorkspaceSource =
   | { mode: "scratch" };
 
 export interface LlmAccess {
+  azureGrant?: (turn: TurnId, token: string) => Promise<void>;
   baseUrl: string;
   tokenFor: (turn: TurnId) => string;
   openCallWaitMs: number;

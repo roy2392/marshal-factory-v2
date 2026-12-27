@@ -501,7 +501,7 @@ class Step {
 
   private permission(input: Extract<DriverInput, { kind: "acp.permission" }>) {
     const call = ToolCall.partial().safeParse(input.toolCall).data;
-    const options = PermissionOptions.safeParse(input.options).data ?? [];
+    const options = this.turn.profile.denyPermissionRequests ? [] : PermissionOptions.safeParse(input.options).data ?? [];
     const skip = options.find((o) => o.optionId === ASK_QUESTION_SKIP);
     const allow = skip ? undefined : options.find((o) => o.kind === "allow_once" || o.kind === "allow_always");
     const callId = clip(call?.toolCallId || "unknown", ID_MAX);

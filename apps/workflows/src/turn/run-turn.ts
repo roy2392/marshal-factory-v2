@@ -86,7 +86,7 @@ const inputOf = (p: TurnProgress, cwd: string, auth: TurnAuth): TurnInputFields 
   prompt: turnPrompt(p.turn.kind, p.turn.baseRefresh ? `${p.turn.prompt}\n\norigin/main is at ${p.turn.baseRefresh.sha}.` : p.turn.prompt),
   resume: p.turn.resume ? { session_id: p.turn.resume.sessionId } : null,
   cwd,
-  model: p.turn.model,
+  model: auth.kind === "proxy" && auth.azure ? "claude-sonnet-5.5" : p.turn.model,
   harness: p.job.harness,
   auth,
 });

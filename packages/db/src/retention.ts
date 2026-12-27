@@ -110,6 +110,8 @@ async function pruneJob(tx: Tx, job: JobId, awake: readonly SettledWindow[]): Pr
     from turns t join jobs j on j.id = t.job
     where t.job = ${job}
     on conflict (id) do nothing`);
+  await tx.execute(sql`update azure_runs set review=null, reviewed_by=null, reviewed_at=null where review->>'job'=${job}`);
+  await tx.execute(sql`delete from azure_turns where turn in ${turnsOfJob}`);
   await tx.execute(sql`delete from llm_calls where turn_id in ${turnsOfJob}`);
   await tx.execute(sql`delete from llm_closed_turns where turn_id in ${turnsOfJob}`);
   await tx.execute(sql`delete from events where job = ${job}`);

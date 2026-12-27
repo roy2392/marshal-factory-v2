@@ -1,0 +1,64 @@
+# Azure execution and owner review
+
+This is an opt-in runtime for one trusted team. The default deployment is unchanged. Keep the Azure deployment isolated from any existing factory database, workers and GitHub webhook deliveries. The two schedulers must never drive the same jobs.
+
+## Request path
+
+1. A user signs into the private dashboard through GitHub OAuth. The dashboard records intent in PostgreSQL and enqueues a task in the same database. The existing reactor and reconciliation loop recover dispatch gaps.
+2. The worker publishes only a UUID to Service Bus. A receiver acquires a fenced PostgreSQL lease before completing the PeekLock delivery. The task runs in a bounded child process. The worker renews every three seconds, recovers expired 90-second leases and republishes unclaimed work after 60 seconds. Invalid notifications go to the dead-letter queue. Business effects still require idempotency across crashes.
+3. The trusted worker starts a separate Azure Container Apps sandbox per attempt and separate check sandboxes. It can manage the sandbox group. No worker managed identity, Key Vault reference, Service Bus connection or database URL is passed into the sandbox. The host stages a short-lived GitHub clone token, removes the file and attempts revocation after checkout. The driver drops privileges for the harness.
+4. Marshal drives Claude Code over ACP. Claude Code sends Anthropic Messages directly to private LiteLLM. The dashboard model route returns 404 in Azure mode. The existing internal credential label `proxy` selects the turn bearer format. It does not introduce a second inference service.
+5. LiteLLM runs with a route guard in its own process. Only streaming Sonnet 5.5 requests on `POST /v1/messages` are admitted. The guard discards caller headers and metadata, checks a turn fingerprint and active lease in PostgreSQL, reserves estimated spend, blocks duplicate histories and settles complete SSE usage. The separate inference GitHub App authenticates to Copilot. Only this service mounts its PEM.
+6. The worker's private Lens endpoint allows authenticated diff, tree and file requests against an active attempt's recorded workspace and base. The dashboard has no general sandbox execution endpoint through Lens.
+
+## Review policy
+
+In a job, inspect **Diff**, check test results, then open **Review publication**. A proposed push waits up to 24 hours. The owner confirms regression testing and approves the proposal. The worker reads the changes again and checks the digest over the job, turn, destination, base, PR text, file modes and bytes. A changed proposal needs fresh approval. Attachments and truncated changes are refused. Stop the job to decline. The attestation is a human check. It does not run regression tests.
+
+Publishing a PR does not authorize a merge. Azure limits automatic decisions to trial, retains existing merge checks, and requires an owner intent matching the live PR head. Automatic revert creation and merge are disabled. Install branch protection and required CI independently. The factory may still post status comments and perform normal issue or PR housekeeping. Keep the repository App restricted to approved repositories.
+
+## Private deployment sequence
+
+These templates create chargeable resources, including a Premium Service Bus namespace and always-on replicas. Review cost, region support, quotas, DNS ownership and RBAC changes in a nonproduction subscription first. Nothing in the build starts a deployment.
+
+1. Supply a dedicated resource group with a VNet and four distinct subnets for Container Apps infrastructure, sandbox VNet integration, private endpoints and PostgreSQL Flexible Server. Prepare their required delegations and a linked PostgreSQL private DNS zone. Provide an existing sandbox group, a private registry using classic AcrPull authorization and a Key Vault with RBAC. All referenced resources must be in the template resource group. Verify DNS, private endpoint access and routing from the new environment. Reconcile any existing Service Bus DNS zone or VNet link before applying the template.
+2. Bake a clean Linux x64 private disk with Node 24, npm, Python 3, Git, coreutils, util-linux and trusted CA roots. On the disposable build machine only, run `bash azure/sandbox-image.sh --bake-private-disk`. It extracts the locked Claude ACP, SDK and Bun dependency closure from the repository's sandbox provisioner. Remove build credentials and caches, scan the image, seal it and record the immutable private disk image ID. The worker represents this ID as a deterministic base snapshot in Marshal. A Render snapshot or an Azure sandbox checkpoint cannot substitute for it.
+3. Build the images from the repository root, publish to the approved registry as `marshal` and `litellm`, scan and supply the full SHA-256 digests to [runtime.bicep](../azure/runtime.bicep). The LiteLLM base is pinned to the pilot image. Use a trusted package mirror where required.
+
+   ```sh
+   docker build --platform linux/amd64 -f azure/Dockerfile -t marshal:review .
+   docker build --platform linux/amd64 -f azure/gateway.Dockerfile -t litellm:review .
+   ```
+
+4. Review [foundation.bicep](../azure/foundation.bicep) with a scoped ARM what-if. Supply the administrator password via a secure deployment parameter. The foundation defines a new internal Container Apps environment with wildcard private DNS, a sandbox VNet connection, private PostgreSQL 17 with 14 days of backups, a private Service Bus namespace with local authentication disabled, a queue and private DNS. The default PostgreSQL size is for a pilot and has no HA. The Bicep compiler lacks type definitions for the sandbox resources. Validate those API versions in the target subscription.
+5. From an authorized private host run `bun run db:migrate` against the new database as its migration owner. Separately create unprivileged logins named `marshal_web`, `marshal_worker` and `marshal_gateway` with unique secrets. Apply [grants.sql](../azure/grants.sql) with error-stop enabled as the migration owner after every migration. The gateway reads a restricted view and writes ledger columns. Web and worker are trusted application roles with broad DML on the dedicated database. Neither should be the database owner.
+6. Populate the vault using the table below. Use certificate-verified connection strings with `sslmode=verify-full`. Configure private DNS and operator access for the dashboard hostname. The OAuth callback is `https://<prefix>-web.<internalDomain>/api/auth/callback/github`. Keep the OAuth client, repository App and inference App separate.
+7. Pass foundation outputs, registry and vault names, owner login, OAuth client ID, private disk ID, exact case-sensitive `allowedRepositories` entries in owner/repo format, inference App and installation IDs, PEM secret name and a reviewed integer `maxJobUsd` to the runtime. It refuses an external environment. Web and gateway accept VNet traffic through the internal load balancer. The worker accepts ingress only inside the environment. Restrict network reachability further with operator-managed firewall and subnet rules. Allow RBAC propagation before starting replicas.
+8. Configure the repository App in the dashboard. Do not direct public webhooks at internal ingress. Use dashboard intake and reconciliation until an authenticated webhook relay is approved. Azure execution supports Claude Code only. Stored harness logins, warm snapshot builds, Slack and Linear setup are outside this runtime. No shell tool is granted to the model. Use pinned recipe checks in a separate sandbox and owner takeover for manual commands. Recipes must work with the baked dependencies and restricted network.
+
+| Key Vault secret | Consumer and purpose |
+| --- | --- |
+| `<prefix>-sealing` | Web and worker, factory encryption key |
+| `<prefix>-lens` | Web and worker, separate random value of at least 32 characters |
+| `<prefix>-web-db`, `<prefix>-worker-db`, `<prefix>-ledger-db` | Separate PostgreSQL URLs for web, worker and gateway |
+| `<prefix>-auth`, `<prefix>-login` | Web, Better Auth secret and GitHub OAuth client secret |
+| `inferenceSecretName` parameter | Gateway only, GitHub App PEM mounted at `/run/secrets/copilot/app.pem` |
+
+## Verification and operations
+
+Run the normal frozen install, typecheck, lint, Bun suite and production web build. Compile both Bicep entry points with outputs outside the checkout. Run the tests in [test_sandbox.py](../azure/test_sandbox.py) with the factory image SDK and [test_gateway.py](../azure/test_gateway.py) with the gateway dependencies. Setting `TEST_LEDGER_URL` to a disposable localhost PostgreSQL URL enables the concurrency and uncertain-settlement check. It creates and drops an isolated schema.
+
+For a local dashboard replay, use the [verify procedure](../.claude/skills/verify/SKILL.md) with a disposable, migrated localhost database and the three test roles and grants above. Use a clean temporary home and a scratch root under `/tmp`. Configure `FACTORY_PLATFORM=azure`, `FACTORY_AZURE_REPLAY=1`, `RENDER_USE_LOCAL_DEV=true`, `FACTORY_LOCAL_SANDBOX_ROOT` and `AZURE_LITELLM_URL=http://127.0.0.1:4177` for the fixture only. Put the pinned Claude ACP binary on PATH. Run the following in separate processes using the same database and temporary verify directory.
+
+- Start [replay.py](../azure/replay.py) with only the local ledger URL in `MARSHAL_LEDGER_URL`, replay flag and normal system paths. Omit `DATABASE_URL` from the gateway. This fixture replaces GitHub authentication and the upstream HTTP transport.
+- Start the built dashboard and prepare the verify owner's local session. Run `bun apps/workflows/src/dev/azure-replay.ts` and then `bun .claude/skills/verify/checks/azure.ts`. The worker polls PostgreSQL directly and uses local scratch execution. The final approval is a separate synthetic proposal canceled immediately after read-back. No repository write is attempted.
+- Inspect screenshots, browser log and event counts, then run `bun run db:rebuild --check`. Destroy the scratch environment and session. Never enable replay in the deployed environment.
+
+Before admitting untrusted jobs, prove the following in a disposable Azure environment.
+
+- Check private DNS, TLS interception trust and Git checkout. Test denial of metadata, public provider, vault, database, queue, arbitrary Internet and peer sandbox access from inside a sandbox. Verify drifted policy, extra ports and wrong ownership fail closed. Audit orphaned sandboxes against the group's labels after crashes during creation.
+- Validate managed identity delivery through Service Bus, duplicates, dead letters, lease expiry, cancellation and worker loss during inference. Monitor overdue pending tasks, expired leases, incomplete ledger rows and PostgreSQL connection pressure. Operational deduplication rows persist and require a retention policy before scale-out.
+- Exercise a real App-authenticated stream, tool calls, interrupted responses and token renewal under an approved budget. Incomplete responses retain their reservation and block further inference for the job. Investigate and reconcile with the billing owner before retrying. The application cap estimates token spend and limits each job to 64 calls. It cannot guarantee the organization's invoice.
+- Prove owner rejection, altered workspaces, stale heads, required CI and restore from backup on a test repository. To roll back, stop intake, drain or cancel work and restore the previous compatible image digests. Keep the database and audit trail. Do not switch the same database between schedulers during recovery.
+
+Relevant specifications include [sandbox egress policies](https://learn.microsoft.com/en-us/azure/container-apps/sandboxes-egress-policies), [sandbox VNet connections](https://learn.microsoft.com/en-us/azure/templates/microsoft.app/2026-07-01/sandboxgroups/vnetconnections), [Container Apps ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress) and [LiteLLM GitHub App authentication](https://docs.litellm.ai/docs/providers/github_copilot#github-app-authentication).
