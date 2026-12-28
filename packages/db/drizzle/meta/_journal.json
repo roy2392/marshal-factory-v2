@@ -505,6 +505,20 @@
       "when": 1798445495938,
       "tag": "0071_azure_harness_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798457483073,
+      "tag": "0072_agent_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798457649959,
+      "tag": "0073_agent_archive",
+      "breakpoints": true
     }
   ]
 }

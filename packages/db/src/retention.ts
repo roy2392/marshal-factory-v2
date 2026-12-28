@@ -105,13 +105,19 @@ async function pruneJob(tx: Tx, job: JobId, awake: readonly SettledWindow[]): Pr
     on conflict (id) do nothing`);
   await tx.execute(sql`
     insert into pruned_turns (id, job, attempt, n, kind, repo, harness, model, outcome, started_at, ended_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
-    select t.id, t.job, t.attempt, t.n, t.kind, j.repo, j.harness, coalesce(t.model, j.model), t.outcome, t.started_at, t.ended_at, ${turnSpendUsd("t")},
+    select t.id, t.job, t.attempt, t.n, t.kind, j.repo, coalesce((select s.harness from agent_steps s where s.turn=t.id),j.harness), coalesce(t.model, j.model), t.outcome, t.started_at, t.ended_at, ${turnSpendUsd("t")},
            t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens
     from turns t join jobs j on j.id = t.job
     where t.job = ${job}
     on conflict (id) do nothing`);
   await tx.execute(sql`update azure_runs set review=null, reviewed_by=null, reviewed_at=null where review->>'job'=${job}`);
   await tx.execute(sql`delete from azure_turns where turn in ${turnsOfJob}`);
+  await tx.execute(sql`insert into agent_archive(turn,month,repo,harness,agent,calls,nano)
+    select t.id,to_char(c.started_at at time zone 'UTC','YYYY-MM'),j.repo,coalesce(s.harness,j.harness),s.agent,count(*)::int,sum(c.cost_nano_usd)
+    from llm_calls c join turns t on t.id=c.turn_id join jobs j on j.id=t.job left join agent_steps s on s.turn=t.id
+    where t.job=${job} and c.endpoint in ('responses','messages') group by 1,2,3,4,5 on conflict do nothing`);
+  await tx.execute(sql`delete from agent_steps where job=${job}`);
+  await tx.execute(sql`delete from agent_plans where job=${job}`);
   await tx.execute(sql`delete from llm_calls where turn_id in ${turnsOfJob}`);
   await tx.execute(sql`delete from llm_closed_turns where turn_id in ${turnsOfJob}`);
   await tx.execute(sql`delete from events where job = ${job}`);

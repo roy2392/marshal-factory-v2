@@ -48,3 +48,5 @@ export * from "./watch";
 export * from "./setup";
 export * from "./slack-plan";
 export * from "./azure-policy";
+export * from "./agent-catalog";
+export * from "./test-runs";

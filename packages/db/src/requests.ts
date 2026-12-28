@@ -1,11 +1,12 @@
-import { admit, type AttemptNumber, causeKey, type CommandId, causeOrigin, type JobId, RepoFullName, type SlotHolder, type SlotQueue, type SlotWaiter, type Stage, type TaskStarter, type TurnCause, type TurnId, type TurnKind, type TurnMove, type TurnOutcome, turnOpensPr } from "@factory/core";
+import { azureModel, admit, type AttemptNumber, causeKey, type CommandId, causeOrigin, type JobId, RepoFullName, type SlotHolder, type SlotQueue, type SlotWaiter, type Stage, type TaskStarter, type TurnCause, type TurnId, type TurnKind, type TurnMove, type TurnOutcome, turnOpensPr } from "@factory/core";
 import { commandEnded, commandRequested, stageReported, turnEnded, turnRequested } from "@factory/events";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { turnIdOf } from "./jobs";
 import type { Queryable, Tx } from "./pool";
 import { prStateOf } from "./pr";
 import { readStream } from "./read";
-import { events, jobs, repos, turns } from "./schema";
+import { routeForTurn } from "./agent-catalog";
+import { agentSteps, events, jobs, repos, turns } from "./schema";
 import { moveStage } from "./stage";
 import { insertEvents, VersionConflict } from "./store";
 import { attemptStream, turnStream } from "./streams";
@@ -149,13 +150,20 @@ export async function requestTurn(tx: Tx, at: AttemptAt, request: TurnRequest, m
 
   const n = Math.max(0, ...requested.map((t) => t.n)) + 1;
   const turn = turnIdOf(job, attempt, n);
-  const resume = request.resume === "previous" ? await latestSession(tx, job, attempt) : request.resume;
+  const route = process.env.FACTORY_PLATFORM === "azure" ? await routeForTurn(tx,job,latest?.turn,request.cause.kind === "follow_up") : null;
+  if (route && request.cause.kind === "follow_up") {
+    const [active]=await tx.select({stage:jobs.stage,stop:jobs.stopRequestedAt,question:jobs.question}).from(jobs).where(eq(jobs.id,job)).for("update");
+    if (!active || active.stop || active.stage!=="waiting" || latest?.turn!==request.cause.after) return {kind:"conflict"};
+    const {rows}=await tx.execute(sql`select 1 from events e join jobs j on j.id=e.job where e.job=${job} and e.idempotency_key='answer:'||j.id||':'||(j.question->>'id') limit 1`);
+    if (rows.length) return {kind:"conflict"};
+  }
+  const resume = route ? null : request.resume === "previous" ? await latestSession(tx, job, attempt) : request.resume;
   const payload = {
     turn_id: turn,
     n,
     kind: request.kind,
     prompt: request.prompt,
-    model: request.model,
+    model: route ? azureModel(route.harness) : request.model,
     ...phaseOneReadable(request.cause, resume),
   };
   try {
@@ -164,6 +172,7 @@ export async function requestTurn(tx: Tx, at: AttemptAt, request: TurnRequest, m
         expectedVersion: at.attempt.version,
       });
       if (!row?.inserted) return { kind: "already", turn: turnRequested.payload.parse(row?.payload).turn_id } as const;
+      if (route) await sp.insert(agentSteps).values({ ...route,turn });
       if (request.move && (await moveStage(sp, job, { ...request.move, at: row.createdAt })).outcome !== "apply") throw new MoveNotApplied();
       await wakeJob(sp, job);
       await wantSlot(sp, job, false);

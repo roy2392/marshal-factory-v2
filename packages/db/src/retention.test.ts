@@ -202,6 +202,8 @@ describeDb("retention on Postgres", () => {
 
   test("pruning keeps a summary and the spend, deletes every event and row of the job, and a replay still matches", async () => {
     const c = await failedJob();
+    await pg.db.execute(sql`insert into agent_plans(job,revision,plan) values (${c.job},1,'{}')`);
+    await pg.db.execute(sql`insert into agent_steps(turn,job,position,agent,harness) values (${c.turn},${c.job},0,'planner','claude')`);
     const [spent] = await pg.db.execute<{ usd: number }>(sql`select sum(${turnSpendUsd("t")}) as usd from turns t where t.job = ${c.job}`).then((r) => r.rows);
     const liveSpend = (await jobSpends(pg.db, [{ id: c.job, attempt: 1 }])).get(c.job);
     const notifiedAt = new Date();
@@ -215,8 +217,11 @@ describeDb("retention on Postgres", () => {
       select (select count(*) from events where job = ${c.job} or stream = ${`turn:${c.turn}`})
         + (select count(*) from jobs where id = ${c.job}) + (select count(*) from attempts where job = ${c.job}) + (select count(*) from turns where job = ${c.job})
         + (select count(*) from job_wakes where job = ${c.job}) + (select count(*) from llm_calls where turn_id = ${c.turn}) + (select count(*) from llm_closed_turns where turn_id = ${c.turn})
+        + (select count(*) from agent_plans where job = ${c.job}) + (select count(*) from agent_steps where job = ${c.job})
         + (select count(*) from slack_messages where job = ${c.job}) as n`);
     expect(Number(left.rows[0]!.n), "no event, projection row, wake, ledger row or Slack message row of the job is left").toBe(0);
+    expect((await pg.db.execute(sql`select calls,agent,nano::text from agent_archive where turn=${c.turn}`)).rows)
+      .toEqual([{calls:1,agent:"planner",nano:"250000000"}]);
     expect(await pg.db.select().from(prunedTurns).where(eq(prunedTurns.job, c.job))).toEqual([
       expect.objectContaining({ id: c.turn, attempt: 1, n: 1, kind: "start", repo, harness: "claude", model: "claude-test", outcome: "done", costUsd: 0.25, inputTokens: 120, outputTokens: 30, cacheReadTokens: 7, cacheWriteTokens: 2 }),
     ]);
@@ -370,10 +375,10 @@ describeDb("retention on Postgres", () => {
     expect([first!.job, ...rest], "the next page starts right after the cursor").toEqual(all);
   });
 
-  test("pruneJob deletes from every table that holds a job's or a turn's rows", async () => {
+  test("pruneJob removes active job and turn records while preserving only archived summaries", async () => {
     const { rows } = await pg.db.execute<{ table_name: string }>(sql`
       select distinct table_name from information_schema.columns
       where table_schema = 'public' and column_name ~ '^(job|turn)(_id)?$' and table_name not like 'pruned_%' order by table_name`);
-    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["attempts", "azure_turns", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "slack_messages", "turns"]);
+    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["agent_archive", "agent_plans", "agent_steps", "attempts", "azure_turns", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "slack_messages", "turns"]);
   });
 });

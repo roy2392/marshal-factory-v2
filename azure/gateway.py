@@ -64,7 +64,7 @@ def validate(body, harness="claude"):
     prefix = "factory-" if harness == "copilot" else "mcp__factory__"
     files = {"view", "edit", "create", "grep", "glob"} if harness == "copilot" else {"Read", "Edit", "Write", "Glob", "Grep"}
     check(("view" if harness == "copilot" else "Read") in names and prefix + "report_stage" in names)
-    check(names <= files | {prefix + n for n in ("report_stage", "run_tests", "request_pr")})
+    check(names <= files | {prefix + n for n in ("report_stage", "run_tests", "request_pr", "read_reference")})
     check(all(isinstance(t, dict) and not t.get("type") for t in body.get("tools", [])))
     check(body.get("tool_choice", {"type": "auto"}).get("type") == "auto")
 
@@ -86,7 +86,7 @@ def validate(body, harness="claude"):
 
 
 # Keep the ACP factory namespace local. Copilot accepts flat Responses functions.
-FACTORY = {"list_files", "read_file", "write_file", "run_tests", "request_pr", "report_stage"}
+FACTORY = {"read_reference", "list_files", "read_file", "write_file", "run_tests", "request_pr", "report_stage"}
 LOCAL_ONLY = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
               "request_user_input", "view_image", "get_goal", "create_goal", "update_goal"}
 
@@ -207,6 +207,8 @@ def limits(policy, harness, body, budget):
     access = policy.get(harness, {})
     check(access.get("enabled") is True)
     names = {t["name"] for t in body.get("tools", [])}
+    if access.get("reference") is not True:
+        check(not names.intersection({"mcp__factory__read_reference", "factory-read_reference", "read_reference"}))
     if access.get("edit") is not True:
         check(not names.intersection({"Edit", "Write", "edit", "create", "write_file"}))
     for key, tool in (("requestPr", "request_pr"), ("runTests", "run_tests")):
@@ -217,6 +219,14 @@ def limits(policy, harness, body, budget):
     return min(budget, cents * 10_000_000), calls
 
 
+def check_caps(caps, reservation):
+    check(isinstance(caps, list) and len(caps) >= 3)
+    for cents, spent, calls, used in caps:
+        check(all(type(x) is int and x >= 0 for x in (cents, spent, calls, used)))
+        check(not cents or spent + reservation <= cents * 10_000_000)
+        check(not calls or used < calls)
+
+
 async def reserve(dsn, fingerprint, body, size, budget, harness="claude"):
     async with await psycopg.AsyncConnection.connect(dsn, connect_timeout=5) as db:
         active = await one(db, ACTIVE, (fingerprint,))
@@ -224,7 +234,7 @@ async def reserve(dsn, fingerprint, body, size, budget, harness="claude"):
         turn, job, granted, policy = active
         check(granted == harness)
         budget, max_calls = limits(policy, harness, body, budget)
-        for key in ("azure-job:" + job, "llm:" + turn):
+        for key in ("azure-monthly", "azure-job:" + job, "llm:" + turn):
             await db.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
         check(await one(db, ACTIVE, (fingerprint,)) == active)
         count, held, pending = await one(
@@ -238,6 +248,10 @@ async def reserve(dsn, fingerprint, body, size, budget, harness="claude"):
         ceiling = body["max_output_tokens"] * 14000 if responses else body["max_tokens"] * 10000
         reserve_cost = (size + 8192) * 4000 + ceiling
         check(not pending and count < max_calls and held + reserve_cost <= budget)
+        if policy and policy.get("agentMeter"):
+            row = await one(db, "select caps from marshal_agent_meter where fingerprint=%s", (fingerprint,))
+            check(row)
+            check_caps(row[0], reserve_cost)
         history = json.dumps(body["input" if responses else "messages"], sort_keys=True, separators=(",", ":")).encode()
         request = sha(turn.encode() + b"\0" + history)
         check(

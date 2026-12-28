@@ -189,3 +189,21 @@ class Codex(unittest.TestCase):
             ResponsesMeter([]).add(b'data: {"type":"response.output_item.done","item":{"type":"function_call","name":"exec_command"}}\n')
         with self.assertRaises(Denied):
             ResponsesMeter([]).add(b'data: {"type":"response.failed"}\n')
+
+
+class ManagedLimits(unittest.TestCase):
+    def test_multiple_limits(self):
+        from gateway import check_caps, limits
+        caps = [[0, 0, 0, 0], [20, 100000000, 2, 1], [100, 1, 20, 4]]
+        check_caps(caps, 100000000)
+        with self.assertRaises(Denied):
+            check_caps(caps, 100000001)
+        caps[1][3] = 2
+        with self.assertRaises(Denied):
+            check_caps(caps, 1)
+        policy = dict(jobCents=100, jobCalls=10, codex=dict(enabled=True))
+        body = dict(tools=[dict(name="read_reference")])
+        with self.assertRaises(Denied):
+            limits(policy, "codex", body, 1)
+        policy["codex"]["reference"] = True
+        self.assertEqual(limits(policy, "codex", body, 1), (1, 10))

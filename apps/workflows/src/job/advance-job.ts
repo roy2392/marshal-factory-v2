@@ -1,5 +1,5 @@
 import { freshRunMemory, JobId, type RunMemory, nextJobStep, type WaitReason } from "@factory/core";
-import { dropWake, isPruned, loadJobProgress, recordReactorFailure, recordReactorRecovered, scheduleWake } from "@factory/db";
+import { handoff, dropWake, isPruned, loadJobProgress, recordReactorFailure, recordReactorRecovered, scheduleWake } from "@factory/db";
 import type { PrReader } from "@factory/github";
 import { z } from "zod";
 import type { JobDeps } from "./deps";
@@ -59,7 +59,8 @@ async function advance(deps: JobDeps, input: AdvanceInput, at: { step: string })
     const progress = await loadJobProgress(deps.db, input.job, deps.maxRunning, { keptSandboxMs: deps.keptSandboxMs });
     if (deps.requireHumanReview && progress.policy.autonomy === "auto") progress.policy.autonomy = "trial";
     at.step = "decide";
-    const step = nextJobStep(progress, reads, deps.clock());
+    const decision = nextJobStep(progress, reads, deps.clock());
+    const step = process.env.FACTORY_PLATFORM === "azure" ? await handoff(deps.db,progress,decision) : decision;
     at.step = step.kind;
     const waited = step.kind === "wait" ? { on: step.on, ...(step.handover ? { handover: step.handover } : {}) } : {};
     deps.log("job step", { job: input.job, step: step.kind, ...waited, jobVersion: progress.job.version, wakeVersion: progress.wake.version });

@@ -56,7 +56,7 @@ const pill = "cursor-pointer outline-none transition-[background-color,border-co
 const IME_CONFIRM_MS = 100;
 
 /** `configure` is whether this person may change settings, so the composer links to the repo and harness pages. `notice` sits under the greeting. */
-export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice, azure = false }: { azure?:false | readonly HarnessId[]; submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
+export function NewJobForm({ picks = [], revision = 0, submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice, azure = false }: { picks?: {id:string;label:string;limits:string;blocked:string|null}[];revision?:number; azure?:false | readonly HarnessId[]; submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
   const reduce = useReducedMotion();
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
@@ -67,6 +67,8 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   };
   const [repo, setRepo] = useState(repos.length === 1 ? (repos[0]?.fullName ?? "") : "");
   const preset = presetOf(repo);
+  const [route,setRoute] = useState("");
+  const pick = picks.find(p=>p.id===route);
   const [harness, setHarness] = useState<HarnessId>(preset.harness);
   const [task, setTask] = useState("");
   // An empty or blank task never leaves the browser: it says why in the same place a refused submit does.
@@ -251,10 +253,18 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               </div>
             )}
           </div>
+          {!!picks.length && <label className="mx-3 flex flex-wrap items-center gap-2 border-t pt-2 text-xs">
+            <span className="font-medium">Run with</span>
+            <input type="hidden" name="revision" value={revision} />
+            <select className="min-w-0 max-w-full flex-1 rounded-md border bg-background p-1.5" name="route" value={route} onChange={e=>setRoute(e.target.value)} disabled={pending}>
+              <option value="">Single harness</option>
+              {picks.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>}
           <div className="flex items-center gap-1 p-2 ps-2.5">
-            <input type="hidden" name="harness" value={harness} />
-            <input type="hidden" name="model" value={model} />
-            {azure && !azure.length ? <span className="px-2 text-xs">No enabled harness. Ask the owner to enable one.</span> : <Select
+            <input type="hidden" name="harness" value={harness} disabled={!!pick} />
+            <input type="hidden" name="model" value={model} disabled={!!pick} />
+            {pick ? <span className="text-muted-foreground text-xs">{pick.blocked ?? (pick.limits + " · Owner review")}</span> : azure && !azure.length ? <span className="px-2 text-xs">No enabled harness. Ask the owner to enable one.</span> : <Select
               value={choiceOf(harness, model)}
               readOnly={pending}
               onValueChange={(value) => {
@@ -295,7 +305,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             </Select>}
             {!azure && unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
             <div className="ms-auto flex shrink-0 items-center gap-1">
-              <Button type="submit" size="icon-sm" disabled={pending || !hydrated || (azure && !azure.includes(harness))} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
+              <Button type="submit" size="icon-sm" disabled={pending || !hydrated || !!pick?.blocked || (!pick && azure && !azure.includes(harness))} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
                     {pending ? <Spinner /> : <ArrowUpIcon />}

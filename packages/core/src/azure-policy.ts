@@ -15,6 +15,7 @@ export const AZURE_SKILLS = {
   review: { label: "Review the diff", text: "Review changed files for unrelated changes, leaked credentials and regressions. Summarize the evidence and any untested risks." },
 } as const;
 export const AzureAccess = z.strictObject({
+  reference: z.string().min(1).max(4000).optional(),
   enabled: z.boolean(),
   edit: z.boolean(),
   runTests: z.boolean(),

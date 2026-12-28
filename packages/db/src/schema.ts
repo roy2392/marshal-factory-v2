@@ -765,3 +765,28 @@ export const azurePolicies = pgTable("azure_policies", {
   changedBy: text("changed_by").notNull(),
   changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const agentCatalogs = pgTable("agent_catalogs", {
+  revision: integer("revision").primaryKey(),
+  catalog: jsonb("catalog").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const agentPlans = pgTable("agent_plans", {
+  job: text("job").primaryKey(),
+  revision: integer("revision").notNull(),
+  plan: jsonb("plan").notNull(),
+});
+export const agentSteps = pgTable("agent_steps", {
+  turn: text("turn").primaryKey(),
+  job: text("job").notNull(),
+  position: integer("position").notNull(),
+  agent: text("agent").notNull(),
+  harness: text("harness").notNull(),
+}, t => [index("agent_steps_job").on(t.job)]);
+
+export const agentArchive = pgTable("agent_archive", {
+  turn: text("turn").notNull(), month: text("month").notNull(), agent: text("agent"),
+  repo: text("repo").notNull(), harness: text("harness").notNull(),
+  calls: integer("calls").notNull(), nano: bigint("nano",{mode:"bigint"}).notNull(),
+}, t => [primaryKey({ columns:[t.month,t.turn] })]);

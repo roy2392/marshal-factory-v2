@@ -50,6 +50,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
       <p className="mt-1 text-muted-foreground">Sonnet 5.5 and GPT-5.3-Codex · GitHub App authentication · No direct provider fallback</p>
       <p className="mt-2">Marshal uses ACP to drive each agent. Only model requests go through LiteLLM. The sandbox enforces tool permissions. PR publication and merging require separate human approval.</p>
     </div>
+    <Link href="/settings/agents" className="mb-5 inline-flex font-medium text-sm underline">Manage agent profiles, skills, MCP and workflows →</Link>
     <form action={save} key={revision} className="space-y-5">
       <input type="hidden" name="revision" value={revision} />
       {notice && <p role="status" className="rounded-lg border bg-muted p-3 text-sm">{notice}</p>}
@@ -64,7 +65,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
       {AZURE_HARNESSES.map(id => {
         const access = policy[id];
         const toggle = (key: keyof typeof access, label: string, help?: string) => (
-          <label key={key} className="flex items-center gap-2 py-1"><input type="checkbox" className="size-4 accent-primary" name={id + "." + key} defaultChecked={access[key]} /><span>{label}{help && <span className="mt-0.5 block text-xs text-muted-foreground">{help}</span>}</span></label>
+          <label key={key} className="flex items-center gap-2 py-1"><input type="checkbox" className="size-4 accent-primary" name={id + "." + key} defaultChecked={access[key] === true} /><span>{label}{help && <span className="mt-0.5 block text-xs text-muted-foreground">{help}</span>}</span></label>
         );
         return <fieldset key={id} aria-label={HARNESSES[id].label} className="rounded-xl border bg-card p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
@@ -82,7 +83,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
           <p className="mt-3 text-xs text-muted-foreground">Always available when enabled · {id === "codex" ? "List and read checkout files" : "Read and search"} and MCP stage reporting</p>
         </fieldset>;
       })}
-      <p className="text-sm text-muted-foreground">Skills add reviewed instructions to new turns. The pstack bundle and custom MCP servers are unavailable on this Azure image. Unrestricted shell access is blocked. Stop active jobs to revoke running tools. Disabling a harness blocks its next model call.</p>
+      <p className="text-sm text-muted-foreground">Skills add reviewed instructions to new turns. The agent library supports managed Factory MCP connections. External MCP binaries and the pstack bundle are disabled. Unrestricted shell access is blocked. Stop active jobs to revoke running tools. Disabling a harness blocks its next model call.</p>
       <div className="flex items-center justify-between gap-3"><Button type="submit" name="complete" value="1">Save policy</Button><Link href="/settings" className="text-sm underline">Choose workspace default</Link></div>
     </form>
     <section className="mt-6 space-y-3 text-sm"><h2 className="font-medium">Unavailable through this gateway</h2>

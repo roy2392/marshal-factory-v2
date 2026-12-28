@@ -1,4 +1,5 @@
-import { CODEX_MODEL, azureInstructions } from "@factory/core";
+import { agentFor } from "@factory/db";
+import { stepInstructions, CODEX_MODEL, azureInstructions } from "@factory/core";
 import { nextTurnStep, openPrKey, type SandboxId, type TaskAttempt, TURN_DEADLINE_MS, type TurnId, type TurnOutcome, turnPrompt, type TurnProgress, type TurnStep } from "@factory/core";
 import { endTurnUnlessDecided, kickJob, kickWaitingJobs, loadPrHandoff, loadRepoRecipe, loadTurnProgress, recordPrResult, recordTurnFact, stopRequested, turnCostUsd } from "@factory/db";
 import { driverHost, type TurnAuth, type TurnInputFields, turnInputIssue } from "@factory/driver/host";
@@ -160,7 +161,15 @@ async function performTurnStep(deps: TurnDeps, p: TurnProgress, step: ActiveStep
         deps.log("the job's harness was disconnected before its turn started", { turn: p.turn.id, harness: p.job.harness });
         return writeBackAndEnd(deps, p, "failed_not_connected");
       }
+      const assignment = deps.llm.azureGrant ? await agentFor(db,p.turn.id) : null;
       const input = inputOf(p, workspace.path, credential.auth);
+      if (assignment) {
+        if (p.turn.kind === "answer" && p.turn.prompt.startsWith("Original task:")) {
+          input.prompt = input.prompt.replace("The owner answered your question:", "Workflow handoff:");
+        }
+        input.prompt += "\n\n"+stepInstructions(assignment.plan,assignment.position);
+        if (input.prompt.length > 16000) return writeBackAndEnd(deps,p,"failed_start");
+      }
       const issue = turnInputIssue(input);
       if (issue) {
         deps.log("the driver would refuse this turn's input", { turn: p.turn.id, issue });

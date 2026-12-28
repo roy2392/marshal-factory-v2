@@ -97,7 +97,7 @@ export function spendSummary(db: Db, period: Period, now = new Date()): Promise<
 async function readSpendSummary(db: Tx, { from, to }: Period, now: Date): Promise<SpendSummary> {
   const until = Math.min(to.getTime(), now.getTime());
   const turnRows = await db
-    .select({ harness: jobs.harness, model: sql<string | null>`coalesce(${turns.model}, ${jobs.model})`, repo: sql<RepoFullName>`${jobs.repo}`, endedAt: sql<Date>`${turns.endedAt}`.mapWith(turns.endedAt), ...turnMetering })
+    .select({ harness: sql<typeof jobs.$inferSelect.harness>`coalesce((select s.harness from agent_steps s where s.turn=${turns.id}),${jobs.harness})`, model: sql<string | null>`coalesce(${turns.model}, ${jobs.model})`, repo: sql<RepoFullName>`${jobs.repo}`, endedAt: sql<Date>`${turns.endedAt}`.mapWith(turns.endedAt), ...turnMetering })
     .from(turns)
     .innerJoin(jobs, eq(jobs.id, turns.job))
     .where(and(gte(turns.endedAt, from), lt(turns.endedAt, to), isNotNull(turns.startedAt)));

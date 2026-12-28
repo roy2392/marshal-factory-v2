@@ -6,12 +6,16 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { NAV_MARK, navItemTone } from "@/components/shell/nav-item";
+import { WorkflowIcon } from "lucide-react";
+import { useAzure } from "@/components/platform";
 import { settingsSectionsFor } from "./sections";
 
 /** The settings frame: a grouped section rail beside the content from lg up, a row of pills above it below that, where the app sidebar and a rail would leave the form too narrow. Hidden when a person has one section. */
 export function SettingsShell({ role, children }: { role: Role; children: ReactNode }) {
   const pathname = usePathname();
-  const sections = settingsSectionsFor(role);
+  const azure = useAzure();
+  const sections = [...settingsSectionsFor(role)];
+  if (azure && role === "owner") sections.splice(2,0,{href:"/settings/agents",label:"Agents & workflows",description:"Manage agent profiles and tools",group:"Workspace",icon:WorkflowIcon});
   const groups = [...new Set(sections.map((section) => section.group))].map((label) => ({ label, items: sections.filter((section) => section.group === label) }));
   const pillsRef = useRef<HTMLElement>(null);
   const showNav = sections.length > 1;

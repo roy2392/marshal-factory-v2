@@ -11,8 +11,9 @@ describeDb("Azure dashboard", () => {
       await pg.pool.query(`
         create temp table jobs as select * from (values ('a','codex'), ('b','claude')) as j(id,harness);
         create temp table turns as select id, id as job from jobs;
-        create temp table events(job text, type text, payload jsonb, created_at timestamp);
-        insert into events values ('a','tool.started','{"title":"mcp.factory.run_tests"}', '2026-02-01');
+        create temp table agent_steps(turn text,harness text);
+        create temp table events(stream text default '',job text, type text, payload jsonb, created_at timestamp);
+        insert into events(job,type,payload,created_at) values ('a','tool.started','{"title":"mcp.factory.run_tests"}', '2026-02-01');
         create temp table llm_calls(turn_id text, endpoint text, cost_nano_usd bigint, started_at date default '2026-02-01',
           settled_at date, end_reason text default 'complete', upstream_status int default 200, usage jsonb);
         insert into llm_calls(turn_id,endpoint,cost_nano_usd,settled_at,usage) values

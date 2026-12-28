@@ -1,5 +1,5 @@
-import { azureAllowed, azureHarness, type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
-import { type ConnectionSecret, loadAzurePolicy, loadPinnedRecipe } from "@factory/db";
+import { stepAccess, azureAllowed, azureHarness, type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
+import { agentFor, catalogOf, type ConnectionSecret, loadAzurePolicy, loadPinnedRecipe } from "@factory/db";
 import { CREDS_ROOT, driverHost, FACTORY_ROOT, handedLoginSha256, LOGIN_FILE_ABSENT, loginSha256, LoginText, readLoginFileCommand, type TurnAuth, turnPaths } from "@factory/driver/host";
 import type { NetworkPolicy } from "@factory/sandbox";
 import { z } from "zod";
@@ -36,9 +36,12 @@ export async function turnCredential(deps: TurnDeps, p: TurnProgress): Promise<T
   if (deps.llm.azureGrant) {
     const { policy } = await loadAzurePolicy(deps.db);
     if (!azureHarness(harness) || !azureAllowed(policy, harness, p.turn.model)) return { kind: "not_connected" };
+    const assignment = await agentFor(deps.db,p.turn.id);
+    const access = assignment ? stepAccess(assignment.plan,assignment.position,policy,(await catalogOf(deps.db)).catalog) : policy[harness];
+    if (!access) return {kind:"not_connected"};
     const token=deps.llm.tokenFor(p.turn.id);
     await deps.llm.azureGrant(p.turn.id,token);
-    return {kind:"ready",source:"proxy",auth:{kind:"proxy",azure:true,access:policy[harness],base_url:deps.llm.baseUrl,token},loginSignedInAt:null};
+    return {kind:"ready",source:"proxy",auth:{kind:"proxy",azure:true,access,base_url:deps.llm.baseUrl,token},loginSignedInAt:null};
   }
   if (harness === "copilot") return { kind: "not_connected" };
   const opened = await deps.connections.open(harness);

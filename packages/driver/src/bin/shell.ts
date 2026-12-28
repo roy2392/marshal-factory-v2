@@ -171,7 +171,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.reference ? [{ name: "FACTORY_REFERENCE", value: access.reference }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);

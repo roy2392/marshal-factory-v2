@@ -4,6 +4,7 @@ import { createLens, loadLensScript, Sha, WorkspacePath } from "@factory/driver/
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { azureSandbox } from "./sandbox";
+import { probeConnector } from "./probe-connector";
 import { required } from "./dispatch";
 
 const request = z.strictObject({
@@ -28,8 +29,14 @@ export function serveLens(database: Database) {
     maxRequestBodySize: 4096,
     async fetch(req) {
       const auth = Buffer.from(req.headers.get("authorization") ?? "");
-      if (req.method !== "POST" || new URL(req.url).pathname !== "/lens" || auth.length !== expected.length || !timingSafeEqual(auth, expected))
+      const route = new URL(req.url).pathname;
+      if (req.method !== "POST" || !["/lens","/mcp-check"].includes(route) || auth.length !== expected.length || !timingSafeEqual(auth, expected))
         return new Response(null, { status: 404 });
+      if (route === "/mcp-check") {
+        const check=z.strictObject({runTests:z.boolean(),requestPr:z.boolean(),reference:z.boolean()}).safeParse(await req.json().catch(()=>null));
+        if(!check.success) return new Response(null,{status:400});
+        return new Response(probeConnector(check.data));
+      }
       const input = request.safeParse(await req.json().catch(() => null));
       if (!input.success) return new Response(null, { status: 400 });
       const { id, workspace, base, action, rev, path } = input.data;

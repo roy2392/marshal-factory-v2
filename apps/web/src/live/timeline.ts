@@ -190,6 +190,7 @@ export interface TurnPr {
 }
 
 export interface TurnSummary {
+  handoff?:boolean;
   tests?: TestRun[];
   id: TurnId;
   n: number;
@@ -569,7 +570,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       if (control) setControl(control, advance("applied", "turn"));
       view.prompt ??= event.payload.prompt;
       view.commandFacts.push({ kind: "turn_requested", turn: event.payload.turn_id });
-      view.turns.push({ id: event.payload.turn_id, n: event.payload.n, state: "pending", outcome: null, credential: null, costUsd: null, tokens: null, started: false, pr: null, session: null });
+      view.turns.push({ ...(cause?.kind==="follow_up"?{handoff:true}:{}),id: event.payload.turn_id, n: event.payload.n, state: "pending", outcome: null, credential: null, costUsd: null, tokens: null, started: false, pr: null, session: null });
       return add({ key, at, kind: "turn", turn: event.payload.turn_id, n: event.payload.n, mark: { phase: "requested", prompt: event.payload.prompt } });
     }
     case "turn.dispatched":

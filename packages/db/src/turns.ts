@@ -38,6 +38,7 @@ import {
   workspaceSetUp,
 } from "@factory/events";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { agentFor } from "./agent-catalog";
 import { azureInferenceComplete } from "./azure-policy";
 import { sandboxNameOf } from "./jobs";
 import type { Db, Queryable } from "./pool";
@@ -79,7 +80,7 @@ export async function turnHome(db: Queryable, turn: TurnId): Promise<{ job: JobI
 export async function harnessOfTurn(db: Queryable, turn: TurnId): Promise<HarnessId> {
   const [row] = await db.select({ harness: jobs.harness }).from(turns).innerJoin(jobs, eq(jobs.id, turns.job)).where(eq(turns.id, turn));
   if (!row) throw new UnknownTurn(turn);
-  return row.harness;
+  return (process.env.FACTORY_PLATFORM === "azure" ? (await agentFor(db,turn))?.step.agent.harness : null) ?? row.harness;
 }
 
 export function loadTurnProgress(db: Db, turn: TurnId): Promise<TurnProgress> {
@@ -89,6 +90,8 @@ export function loadTurnProgress(db: Db, turn: TurnId): Promise<TurnProgress> {
       const [jobRow] = await tx.select({ key: jobs.key, repo: jobs.repo, harness: jobs.harness, model: jobs.model }).from(jobs).where(eq(jobs.id, job));
       if (!jobRow) throw new Error(`job ${job} of turn ${turn} has no row`);
 
+      const assignment = process.env.FACTORY_PLATFORM === "azure" ? await agentFor(tx,turn) : null;
+      if (assignment) jobRow.harness = assignment.step.agent.harness;
       let attemptVersion = 0;
       let sandbox: SandboxSlot = { state: "none", name: sandboxNameOf(job, attempt) };
       let workspace: TurnProgress["workspace"] = null;
