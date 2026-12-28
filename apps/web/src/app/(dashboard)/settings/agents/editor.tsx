@@ -5,6 +5,9 @@ import {
   azureModelLabel,
   budgetBlock,
   Catalog,
+  skillBody,
+  type Skill,
+  type ServerListing,
   HARNESSES,
   type AzurePolicy,
   type AzureHarness,
@@ -19,6 +22,7 @@ import { HarnessLogo } from "@/components/brand/harness-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsHeader } from "@/components/kit/settings";
+import { SkillDetails, SkillLibrary, type History } from "./skill-library";
 import { saveAgents, testConnector } from "./actions";
 
 const tabs = { agents: "Profiles", skills: "Skills", connectors: "MCP registry", workflows: "Workflows", limits: "Budgets" };
@@ -64,7 +68,21 @@ function Toggle({ label, checked, set }: { label: string; checked: boolean; set:
 type Usage = { agent: string | null; harness: string; repo: string; calls: number; nano: string };
 const money = (n: number) => "$" + (n / 1e9).toFixed(4);
 
-export function Editor({ initial, revision, policy, usage }: { initial: Catalog; revision: number; policy: AzurePolicy; usage: Usage[] }) {
+export function Editor({
+  initial,
+  revision,
+  policy,
+  usage,
+  servers,
+  history,
+}: {
+  servers: ServerListing | null;
+  history: History;
+  initial: Catalog;
+  revision: number;
+  policy: AzurePolicy;
+  usage: Usage[];
+}) {
   const router = useRouter();
   const [data, setData] = useState(initial);
   const [base, setBase] = useState(revision);
@@ -72,6 +90,7 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
   const [message, say] = useState("");
   const [dirty, mark] = useState(false);
   const [pending, start] = useTransition();
+  const [search, find] = useState("");
   const [focus, setFocus] = useState("");
   const update = (fn: (next: Catalog) => void) => {
     const next = structuredClone(data);
@@ -101,7 +120,19 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
       }
     });
   };
+  function restore(skill: Skill, copy: boolean) {
+    const item = structuredClone(skill);
+    if (copy) item.id = "skill-" + crypto.randomUUID().slice(0, 8);
+    find("");
+    update((c) => {
+      const i = c.skills.findIndex((x) => x.id === item.id);
+      if (i >= 0) c.skills[i] = item;
+      else c.skills.unshift(item);
+    });
+    setFocus(item.id);
+  }
   function add(group: Group) {
+    if (group === "skills") find("");
     const id = group.slice(0, -1) + "-" + crypto.randomUUID().slice(0, 6);
     const row = { id, name: "", enabled: true };
     update((c) => {
@@ -155,9 +186,7 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
             <span className="block truncate text-sm font-semibold">{row.name || "New entry"}</span>
             <span className="block text-xs text-muted-foreground break-words">{summary}</span>
           </span>
-          <span
-            className={"rounded-md px-2 py-1 text-xs " + (row.enabled ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted")}
-          >
+          <span className={"rounded-md px-2 py-1 text-xs " + (row.enabled ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted")}>
             {row.enabled ? "On" : "Off"}
           </span>
           <span className="text-muted-foreground group-open:rotate-180">⌄</span>
@@ -184,7 +213,11 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
     const warning = plan && budgetBlock(plan);
     return (
       <div className={pair}>
-        {warning && <p className="col-span-full text-sm text-destructive-foreground" role="status">{warning} Launch is blocked.</p>}
+        {warning && (
+          <p className="col-span-full text-sm text-destructive-foreground" role="status">
+            {warning} Launch is blocked.
+          </p>
+        )}
         <NumberField label="US cents per job" min={1} max={100} value={r.cents} set={(v) => update((c) => (c[group][i]!.cents = v))} />
         <NumberField label="Calls per job" min={1} max={64} value={r.calls} set={(v) => update((c) => (c[group][i]!.calls = v))} />
       </div>
@@ -325,6 +358,7 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
                           grant.runTests && "Run tests",
                           grant.requestPr && "Propose PR",
                           grant.reference && "Read reference",
+                          grant.external && "External · " + grant.external,
                         ]
                           .filter(Boolean)
                           .join(" · ")
@@ -347,56 +381,131 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
             <p className="text-sm text-muted-foreground">
               Review each SKILL.md before saving. Only its text enters the prompt. Scripts and links are never executed by the importer.
             </p>
-            {data.skills.map((s, i) =>
-              card(
-                "skills",
-                i,
-                s.text.length + " characters · " + data.agents.filter((a) => a.skills.includes(s.id)).length + " assignments",
-                <>
-                  <Field label="Import SKILL.md">
-                    <input
-                      type="file"
-                      accept=".md,text/markdown"
-                      className={control}
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        if (f.size > 16000) return say("Skill is too large.");
-                        const text = await f.text();
-                        if (text.length > 4000 || text.includes("\0")) return say("Use a Markdown file with up to 4,000 characters.");
-                        setData((c) => ({ ...c, skills: c.skills.map((x) => (x.id === s.id ? { ...x, text } : x)) }));
-                        mark(true);
-                      }}
+            <SkillLibrary history={history} search={search} find={find} restore={restore} />
+            {data.skills.map(
+              (s, i) =>
+                [s.name, s.description, ...(s.tags ?? [])].join(" ").toLowerCase().includes(search.trim().toLowerCase()) &&
+                card(
+                  "skills",
+                  i,
+                  [
+                    skillBody(s).length + " characters",
+                    data.agents.filter((a) => a.skills.includes(s.id)).length + " assigned",
+                    s.tags?.join(" · "),
+                    s.description,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  <>
+                    <Field label="Import SKILL.md">
+                      <input
+                        type="file"
+                        accept=".md,text/markdown"
+                        className={control}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          if (f.size > 16000) return say("Skill is too large.");
+                          const text = await f.text();
+                          if (text.length > 4000 || text.includes("\0")) return say("Use a Markdown file with up to 4,000 characters.");
+                          setData((c) => ({ ...c, skills: c.skills.map((x) => (x.id === s.id ? { ...x, text } : x)) }));
+                          mark(true);
+                        }}
+                      />
+                    </Field>
+                    <Field label="Instructions · 4,000 characters maximum">
+                      <textarea
+                        className={control}
+                        rows={7}
+                        maxLength={4000}
+                        value={s.text}
+                        onChange={(e) => update((c) => (c.skills[i]!.text = e.target.value))}
+                      />
+                    </Field>
+                    <SkillDetails
+                      skill={s}
+                      data={data}
+                      update={update}
+                      copy={() => restore({ ...s, enabled: false, name: s.name.slice(0, 56) + " copy" }, true)}
                     />
-                  </Field>
-                  <Field label="Instructions · 4,000 characters maximum">
-                    <textarea
-                      className={control}
-                      rows={7}
-                      maxLength={4000}
-                      value={s.text}
-                      onChange={(e) => update((c) => (c.skills[i]!.text = e.target.value))}
-                    />
-                  </Field>
-                </>,
-              ),
+                  </>,
+                ),
             )}
           </>
         )}
         {tab === "connectors" && (
           <>
             <p className="text-sm text-muted-foreground">
-              Register a tool set on the bundled Factory MCP server. It runs over stdio in the sandbox. Remote endpoints, arbitrary commands and
-              secrets are excluded.
+              Choose an approved HTTPS server and a read-only operation, or use Factory tools alone. The worker handles OAuth. Each turn can request
+              one external read with fixed arguments. No credentials enter the sandbox.
             </p>
             {data.connectors.map((m, i) =>
               card(
                 "connectors",
                 i,
-                ["report_stage", m.runTests && "run_tests", m.requestPr && "request_pr", m.reference && "read_reference"]
+                [
+                  m.remote && m.remote.server + " / " + m.remote.tool,
+                  "report_stage",
+                  m.runTests && "run_tests",
+                  m.requestPr && "request_pr",
+                  m.reference && "read_reference",
+                ]
                   .filter(Boolean)
                   .join(" · "),
                 <>
+                  <Field label="External server">
+                    <select
+                      className={control}
+                      disabled={servers === null}
+                      value={m.remote?.server ?? ""}
+                      onChange={(e) =>
+                        update((c) => {
+                          const s = servers?.find((x) => x.id === e.target.value);
+                          if (!s) delete c.connectors[i]!.remote;
+                          else c.connectors[i]!.remote = { server: s.id, version: s.version, tool: s.tools[0]! };
+                        })
+                      }
+                    >
+                      <option value="">Factory only</option>
+                      {servers?.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label} · {s.auth}
+                        </option>
+                      ))}
+                      {m.remote && !servers?.some((s) => s.id === m.remote!.server) && (
+                        <option disabled value={m.remote.server}>
+                          Unavailable · {m.remote.server}
+                        </option>
+                      )}
+                    </select>
+                  </Field>
+                  {servers === null && <p role="status">Worker server registry unavailable.</p>}
+                  {m.remote &&
+                    servers
+                      ?.filter((s) => s.id === m.remote!.server)
+                      .map((s) => (
+                        <div key={s.id} className="grid gap-2 rounded-lg bg-muted p-3">
+                          <div className="text-xs break-all">
+                            {s.url} · {s.auth === "Public" ? "Public" : "OAuth 2.0 client credentials"} · {s.version}
+                          </div>
+                          <Field label="Approved tool">
+                            <select
+                              className={control}
+                              value={m.remote?.version === s.version ? m.remote.tool : ""}
+                              onChange={(e) => update((c) => (c.connectors[i]!.remote = { server: s.id, tool: e.target.value, version: s.version }))}
+                            >
+                              <option disabled value="">
+                                Select a tool
+                              </option>
+                              {s.tools.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                        </div>
+                      ))}
                   <Toggle label="Run isolated Bun tests" checked={m.runTests} set={(v) => update((c) => (c.connectors[i]!.runTests = v))} />
                   <Toggle
                     label="Request owner review on the final step"
@@ -434,8 +543,7 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
         {tab === "workflows" && (
           <>
             <p className="text-sm text-muted-foreground">
-              Each successful handoff starts a fresh agent session in the same checkout. Blockers pause for you. Only the final step can propose
-              a PR.
+              Each successful handoff starts a fresh agent session in the same checkout. Blockers pause for you. Only the final step can propose a PR.
             </p>
             {data.workflows.map((w, i) =>
               card(
@@ -468,13 +576,7 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
                         <Button variant="ghost" size="icon-sm" aria-label="Move up" disabled={!j} onClick={() => swap(-1)}>
                           <ArrowUpIcon />
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Move down"
-                          disabled={j === w.agents.length - 1}
-                          onClick={() => swap(1)}
-                        >
+                        <Button variant="ghost" size="icon-sm" aria-label="Move down" disabled={j === w.agents.length - 1} onClick={() => swap(1)}>
                           <ArrowDownIcon />
                         </Button>
                         <Button
@@ -510,8 +612,8 @@ export function Editor({ initial, revision, policy, usage }: { initial: Catalog;
           <>
             <h2 className="text-sm font-semibold">Monthly model budgets · UTC</h2>
             <p className="text-xs text-muted-foreground">
-              Amounts are US cents. Zero disables a monthly cap. All applicable limits apply together, including outstanding reservations.
-              Workspace job ceiling is {policy.jobCents}¢ and {policy.jobCalls} calls.
+              Amounts are US cents. Zero disables a monthly cap. All applicable limits apply together, including outstanding reservations. Workspace
+              job ceiling is {policy.jobCents}¢ and {policy.jobCalls} calls.
             </p>
             <div className={pair}>
               <NumberField label="Whole workspace" value={data.monthly} set={(v) => update((c) => (c.monthly = v))} />

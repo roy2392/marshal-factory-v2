@@ -1,4 +1,4 @@
-import { type RunStatus, type TaskName, type TaskStarter, RETRY, type TurnId } from "@factory/core";
+import { Remote, type RunStatus, type TaskName, type TaskStarter, RETRY, type TurnId } from "@factory/core";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "./pool";
 
@@ -79,6 +79,22 @@ export async function finishRun(pool: Pool, run: Delivery, ok: boolean) {
     [run.id, run.lease, ok ? "succeeded" : retry ? "pending" : "failed", delay],
   );
   return result.rowCount === 1;
+}
+
+// Claim at most one external read per live turn, even across retries and worker replicas.
+// The view intersects the immutable plan with the current grant and lease.
+export async function claimMcp(pool: Pool, token: string) {
+  const {rows}=await pool.query(`update agent_steps s set mcp_started_at=clock_timestamp()
+    from marshal_mcp_turns a,agent_plans p
+    where a.fingerprint=$1 and s.turn=a.id and s.mcp_started_at is null and p.job=s.job
+    returning s.turn,p.plan->'steps'->s.position#>'{connector,remote}' as remote`,[createHash("sha256").update(token).digest("hex")]);
+  return rows[0] ? { turn:rows[0].turn as string, remote:Remote.parse(rows[0].remote) } : null;
+}
+
+export async function completeMcp(pool:Pool,turn:string) {
+  const done=await pool.query(`update agent_steps s set mcp_completed_at=clock_timestamp() from marshal_mcp_turns a
+    where a.id=s.turn and s.turn=$1 and s.mcp_started_at is not null and s.mcp_completed_at is null`,[turn]);
+  return done.rowCount===1;
 }
 
 export async function registerAzureTurn(pool: Pool, turn: TurnId, token: string) {

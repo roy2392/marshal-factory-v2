@@ -55,13 +55,24 @@ export async function runDriver(run: DriverRun): Promise<void> {
   const tests = input.auth.kind === "proxy" && input.auth.azure && (access?.runTests ?? true) && user && process.getuid?.() === 0
     ? azureTests(input.cwd, paths.dir, user)
     : null;
+  const external = async () => {
+    const auth = input.auth;
+    if (auth.kind !== "proxy" || !auth.azure || !access?.external) throw Error("No grant");
+    const response = await fetch(new URL("/mcp/tool",auth.base_url), {
+      method:"POST", redirect:"error", headers:{authorization:"Bearer "+auth.token}, signal:AbortSignal.timeout(24000)
+    });
+    if(!response.ok) throw Error("Remote rejected");
+    const output = await response.text();
+    if (!output || output.length > 6000) throw Error("Invalid remote result");
+    return {ok:true,output};
+  };
   const reports = await serveReports(basename(paths.socket), (request, reply) => {
     if (request.tool === "request_pr" && access?.requestPr === false) return reply({ ok: false, error: "PR proposals are disabled." });
     const replyTo = nextReply++;
     replies.set(replyTo, reply);
     record("report", request);
     dispatch({ kind: "report", request, replyTo });
-  }, undefined, tests?.run);
+  }, undefined, tests?.run, access?.external ? external : undefined);
   chmodSync(paths.socket, user ? 0o660 : 0o600);
   if (user) chownSync(paths.socket, 0, user.gid);
 
@@ -171,7 +182,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.reference ? [{ name: "FACTORY_REFERENCE", value: access.reference }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.external ? [{name:"FACTORY_EXTERNAL",value:access.external}] : []), ...(access?.reference ? [{ name: "FACTORY_REFERENCE", value: access.reference }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);

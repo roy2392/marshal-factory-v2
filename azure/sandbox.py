@@ -42,6 +42,7 @@ def policy(url, repositories):
     rules = [
         rule("inference", parsed.hostname, "/v1/messages", "POST"),
         rule("responses", parsed.hostname, "/v1/responses", "POST"),
+        rule("external-mcp", parsed.hostname, "/mcp/tool", "POST"),
     ]
     repos = repositories.split(",")
     if len(repos) > 10:
@@ -91,13 +92,20 @@ def execute(client, command):
     raise RuntimeError("no terminal event")
 
 
-def verify(box, info, desired, link):
+def verify(box, info, desired, link, *, existing=False):
     if info.customer_vnet_connection_name != link or info.ports or info.connections:
         raise RuntimeError("unexpected sandbox access")
     # Azure mirrors HTTP settings at the legacy top level and fills empty host lists.
     # Accept only those defaults and exact mirrors. Check all transport and HTTP rules.
     actual = box.get_egress_policy().as_dict()
     expected = desired.as_dict()
+    # Pre-upgrade sandboxes must remain reviewable with their stricter policy.
+    # Never add permissions to a running sandbox or accept a missing rule on create.
+    if existing and actual.get("http", {}).get("rules") is not None:
+        rules = expected["http"]["rules"]
+        previous = [rule for rule in rules if rule["name"] != "external-mcp"]
+        if actual["http"]["rules"] == previous:
+            expected["http"]["rules"] = previous
     for section in (actual, actual.get("http", {})):
         if section.get("hostRules") == []:
             section.pop("hostRules")
@@ -142,7 +150,7 @@ def run(group, request):
     if op == "delete":
         box.delete()
         return emit(deleted=True)
-    verify(box, info, desired, link)
+    verify(box, info, desired, link, existing=True)
     box.ensure_running()
     if op == "exec":
         return execute(box, request["command"])

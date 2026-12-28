@@ -263,6 +263,8 @@ export type ReportRequest = z.infer<typeof ReportRequest>;
 export type ReportReply = { ok: true; seq: number } | { ok: false; error: string };
 // Test calls share the local transport but cannot emit a stage or a PR request.
 export const TEST_ENV = "FACTORY_AZURE_TESTS";
+export const ExternalRequest = z.strictObject({tool:z.literal("external_mcp"),args:z.strictObject({})});
+export type ExternalRequest = z.infer<typeof ExternalRequest>;
 export const TestRequest = z.strictObject({
   tool: z.literal("run_tests"),
   args: z.strictObject({ path: z.string().max(220).regex(/^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:test|spec)\.[jt]sx?$/) }),

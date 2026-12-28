@@ -29,6 +29,7 @@ select a.fingerprint,t.id,t.job,x.harness,
         'runTests',(base.access->>'runTests')::boolean and (x.item#>>'{connector,runTests}')::boolean and (mc->>'runTests')::boolean,
         'requestPr',(base.access->>'requestPr')::boolean and (x.item#>>'{connector,requestPr}')::boolean and (mc->>'requestPr')::boolean
           and s.position+1=jsonb_array_length(p.plan->'steps'),
+        'external',mc->'remote' is not null and mc->'remote'=x.item#>'{connector,remote}',
         'reference',length(mc->>'reference')>0 and mc->>'reference'=x.item#>>'{connector,reference}'
        )) end as policy
 from azure_turns a join turns t on t.id=a.turn join jobs j on j.id=t.job
@@ -57,6 +58,10 @@ and not exists(select 1 from events e where e.job=t.job and e.type='control.requ
   select max(s.seq) from events s where s.job=t.job and s.type='turn.started' and s.payload->>'turn_id'=t.id),0));
 REVOKE ALL ON marshal_active_turns FROM PUBLIC, marshal_web, marshal_worker;
 GRANT SELECT ON marshal_active_turns TO marshal_gateway;
+CREATE OR REPLACE VIEW marshal_mcp_turns WITH (security_barrier = true) AS
+select fingerprint,id from marshal_active_turns where policy->harness->>'enabled'='true' and policy->harness->>'external'='true';
+REVOKE ALL ON marshal_mcp_turns FROM PUBLIC,marshal_web,marshal_gateway;
+GRANT SELECT ON marshal_mcp_turns TO marshal_worker;
 GRANT SELECT (id, job) ON turns TO marshal_gateway;
 GRANT SELECT (id, turn_id, end_reason, cost_nano_usd, settled_at),
       INSERT (id, turn_id, endpoint, model, cost_nano_usd),

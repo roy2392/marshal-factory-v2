@@ -38,3 +38,22 @@ test("pinned instructions and tools narrow against live permissions; only the la
   live.skills[1]!.enabled = false;
   expect(stepAccess(plan, 1, policy, live)).toBeNull();
 });
+
+test("pins approved external reads and skill resources while respecting revocation",()=>{
+  const c=structuredClone(INITIAL_CATALOG);
+  const m=c.connectors[0]!;
+  m.remote={server:"docs",tool:"lookup",version:"v1"};
+  const skill=c.skills[0]!;
+  skill.resources=[{path:"references/test.md",text:"Required example"}];
+  const plan=resolvePlan(Catalog.parse(c),policy,"agent:planner")!;
+  expect(stepAccess(plan,0,policy,c)?.external).toBe("lookup");
+  expect(stepInstructions(plan,0)).toContain("Required example");
+  m.remote.version="v2";
+  expect(stepAccess(plan,0,policy,c)).toBeNull();
+  skill.resources[0]!.path="../test.sh";
+  expect(Catalog.safeParse(c).success).toBeFalse();
+  skill.resources[0]!.path="references/test.md";
+  skill.text="a".repeat(3999);
+  skill.resources[0]!.text="b".repeat(1000);
+  expect(Catalog.safeParse(c).success).toBeFalse();
+});

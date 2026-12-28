@@ -209,7 +209,7 @@ export function azureProfile(profile: HarnessProfile, access: AzureAccess = INIT
       CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION:"false",ENABLE_TOOL_SEARCH:"false",CLAUDE_CODE_MAX_OUTPUT_TOKENS:"4096",
       CLAUDE_CODE_MAX_RETRIES:"0",CLAUDE_CODE_DISABLE_FAST_MODE:"1",DISABLE_PROMPT_CACHING:"1"}),
     sessionMeta: {claudeCode:{options:{
-      tools: files, allowedTools: [...files,"mcp__factory__report_stage",...(access.reference ? ["mcp__factory__read_reference"] : []),...(access.requestPr ? ["mcp__factory__request_pr"] : []), ...(access.runTests ? ["mcp__factory__run_tests"] : [])],
+      tools: files, allowedTools: [...files,"mcp__factory__report_stage",...(access.external ? ["mcp__factory__external_mcp"] : []),...(access.reference ? ["mcp__factory__read_reference"] : []),...(access.requestPr ? ["mcp__factory__request_pr"] : []), ...(access.runTests ? ["mcp__factory__run_tests"] : [])],
       allowDangerouslySkipPermissions:false, settingSources:[], plugins:[], skills:[], strictMcpConfig:true,
       promptSuggestions:false, effort:"low",
       appendSystemPrompt:azureInstructions(access),

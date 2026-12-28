@@ -1501,3 +1501,7 @@ Guard breaks run once for this unit (each reverted at once):
 ## Next implementation step
 
 Write `packages/events` (`define`, `limits`, `agent`, `registry`, `line`) with its codec and registry tests, and move the existing catalog into it. Every later unit, from the driver to the timeline, is built against that file.
+
+### External reads on an Azure agent step
+
+The server pins the approved connector, tool, server version, skill text and resources at job creation. The Factory stdio tool external_mcp accepts no arguments. The driver owns its transport and the worker owns OAuth. A conditional update on agent_steps permits at most one request for a live turn. Completion is recorded after a successful response and a second grant check. A missing completion prevents automatic handoff for a step that requires a remote read. A failed call may consume its one attempt. Human review still gates publication.

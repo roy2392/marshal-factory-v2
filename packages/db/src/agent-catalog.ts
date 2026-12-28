@@ -1,4 +1,5 @@
 import {
+  Skill,
   startTest,
   finishTest,
   type ActorId,
@@ -25,6 +26,19 @@ export async function catalogOf(db: Queryable) {
   const [row] = await db.select().from(agentCatalogs).orderBy(desc(agentCatalogs.revision)).limit(1);
   return { revision: row?.revision ?? 0, catalog: row ? Catalog.parse(row.catalog) : INITIAL_CATALOG };
 }
+export async function skillRevisions(db: Queryable) {
+  const rows = await db
+    .select({ revision: agentCatalogs.revision, by: agentCatalogs.changedBy, at: agentCatalogs.changedAt })
+    .from(agentCatalogs)
+    .orderBy(desc(agentCatalogs.revision))
+    .limit(100);
+  return rows.map((r) => ({ ...r, at: r.at.toISOString() }));
+}
+export async function skillsAt(db: Queryable, revision: number) {
+  const [row] = await db.select({ catalog: agentCatalogs.catalog }).from(agentCatalogs).where(eq(agentCatalogs.revision, revision));
+  return row ? Skill.array().parse(Catalog.parse(row.catalog).skills) : [];
+}
+
 export async function saveCatalog(db: Db, by: ActorId, revision: number, input: Catalog) {
   const catalog = Catalog.parse(input);
   return db.transaction(async (tx) => {
@@ -106,6 +120,10 @@ export async function handoff(db: Queryable, p: JobProgress, fallback: JobStep):
     .limit(1);
   const report = row && stageReported.payload.parse(row.payload);
   if (!report || report.stage !== "waiting" || !report.summary.trim()) return fallback;
+  if (assignment.step.connector.remote) {
+    const [step] = await db.select({ completed: agentSteps.mcpCompletedAt }).from(agentSteps).where(eq(agentSteps.turn, q.turn));
+    if (!step?.completed) return fallback;
+  }
   const tests = await db.execute<{ id: string; title: string; args: string; status: "completed" | "failed" | null; result: string | null }>(sql`
     select a.payload->>'call_id' id,a.payload->>'title' title,a.payload->>'input' args,b.payload->>'status' status,b.payload->>'output' result
     from events a left join events b on b.stream=a.stream and b.type='tool.finished' and b.payload->>'call_id'=a.payload->>'call_id'

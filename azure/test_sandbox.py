@@ -42,6 +42,22 @@ class Boundary(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "egress mismatch"):
                     verify(box, info, desired, "link")
 
+    def test_only_existing_sandboxes_can_omit_the_private_mcp_route(self):
+        desired = policy(ORIGIN, "acme/demo")
+        info = SimpleNamespace(customer_vnet_connection_name="link", ports=[], connections=[])
+        box = MagicMock()
+        old = desired.as_dict()
+        route = old["http"]["rules"].pop(2)
+        self.assertEqual(route["match"]["methods"], ["POST"])
+        self.assertEqual(route["match"]["host"], "private.region.azurecontainerapps.io")
+        box.get_egress_policy.return_value.as_dict.return_value = old
+        verify(box, info, desired, "link", existing=True)
+        with self.assertRaisesRegex(RuntimeError, "egress mismatch"):
+            verify(box, info, desired, "link")
+        old["http"]["rules"].append({**route, "match": {**route["match"], "path": "/"}})
+        with self.assertRaisesRegex(RuntimeError, "egress mismatch"):
+            verify(box, info, desired, "link", existing=True)
+
     def test_sdk_accepts_deny_by_default(self):
         desired = policy(ORIGIN, "acme/demo")
         validate_egress_policy(desired)
@@ -50,7 +66,7 @@ class Boundary(unittest.TestCase):
         self.assertEqual(desired.http.enforcement_mode, "Enforced")
         self.assertEqual(
             [r.match.path for r in desired.http.rules],
-            ["/v1/messages", "/v1/responses", "/acme/demo.git/info/refs", "/acme/demo.git/git-upload-pack"],
+            ["/v1/messages", "/v1/responses", "/mcp/tool", "/acme/demo.git/info/refs", "/acme/demo.git/git-upload-pack"],
         )
         self.assertEqual(desired.http.traffic_inspection, "Full")
         for repo in ["*", "acme/..", "acme/demo?x", ""]:

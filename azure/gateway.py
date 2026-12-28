@@ -64,7 +64,7 @@ def validate(body, harness="claude"):
     prefix = "factory-" if harness == "copilot" else "mcp__factory__"
     files = {"view", "edit", "create", "grep", "glob"} if harness == "copilot" else {"Read", "Edit", "Write", "Glob", "Grep"}
     check(("view" if harness == "copilot" else "Read") in names and prefix + "report_stage" in names)
-    check(names <= files | {prefix + n for n in ("report_stage", "run_tests", "request_pr", "read_reference")})
+    check(names <= files | {prefix + n for n in ("report_stage", "run_tests", "request_pr", "read_reference", "external_mcp")})
     check(all(isinstance(t, dict) and not t.get("type") for t in body.get("tools", [])))
     check(body.get("tool_choice", {"type": "auto"}).get("type") == "auto")
 
@@ -86,7 +86,7 @@ def validate(body, harness="claude"):
 
 
 # Keep the ACP factory namespace local. Copilot accepts flat Responses functions.
-FACTORY = {"read_reference", "list_files", "read_file", "write_file", "run_tests", "request_pr", "report_stage"}
+FACTORY = {"external_mcp", "read_reference", "list_files", "read_file", "write_file", "run_tests", "request_pr", "report_stage"}
 LOCAL_ONLY = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
               "request_user_input", "view_image", "get_goal", "create_goal", "update_goal"}
 
@@ -203,10 +203,13 @@ async def one(db, query, params):
 def limits(policy, harness, body, budget):
     if policy is None:
         check(harness == "claude")
+        check(not any("external_mcp" in t.get("name","") for t in body.get("tools", [])))
         return min(budget, 1_000_000_000), 64
     access = policy.get(harness, {})
     check(access.get("enabled") is True)
     names = {t["name"] for t in body.get("tools", [])}
+    if access.get("external") is not True:
+        check(not names.intersection({"external_mcp", "factory-external_mcp", "mcp__factory__external_mcp"}))
     if access.get("reference") is not True:
         check(not names.intersection({"mcp__factory__read_reference", "factory-read_reference", "read_reference"}))
     if access.get("edit") is not True:
@@ -320,7 +323,7 @@ def gated(proxy, dsn, master, budget):
             await send(dict(type="http.response.body", body=b""))
 
         if (
-            scope.get("path") not in ("/v1/messages", "/v1/responses")
+            scope.get("path") not in ("/v1/messages", "/v1/responses", "/mcp/tool")
             or scope.get("method") != "POST"
             or scope.get("query_string") not in (None, b"", b"beta=true")
         ):
@@ -328,7 +331,8 @@ def gated(proxy, dsn, master, budget):
         auth = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
         keys = [v for k, v in scope["headers"] if k.lower() == b"x-api-key"]
         responses = scope["path"] == "/v1/responses"
-        if responses and (keys or scope.get("query_string")):
+        remote = scope["path"] == "/mcp/tool"
+        if (responses or remote) and (keys or scope.get("query_string")):
             return await refuse(401)
         harness = "codex" if responses else "copilot" if keys else "claude"
         if keys:
@@ -339,6 +343,24 @@ def gated(proxy, dsn, master, budget):
             rb"Bearer sft1\.[A-Za-z0-9_-]{1,270}\.[A-Za-z0-9_-]{43}", auth[0]
         ):
             return await refuse(401)
+        if remote:
+            import httpx
+            worker = os.environ.get("MARSHAL_MCP_WORKER", "")
+            if not re.fullmatch(r"https://[a-z0-9-]+[.]internal[.][a-z0-9.-]+[.]azurecontainerapps[.]io", worker):
+                return await refuse(404)
+            try:
+                async with await psycopg.AsyncConnection.connect(dsn, connect_timeout=4) as db:
+                    row = await one(db, ACTIVE, (sha(auth[0][7:]),))
+                    if not row or not (row[3] or {}).get(row[2], {}).get("external"):
+                        return await refuse(403)
+                async with httpx.AsyncClient(trust_env=False, timeout=21) as client:
+                    res = await client.post(worker + "/mcp-invoke", headers={"Authorization": auth[0].decode("ascii")})
+                if res.status_code != 200 or len(res.content) > 24000:
+                    return await refuse(403)
+                await send(dict(type="http.response.start", status=200, headers=[(b"content-type", b"text/plain; charset=utf-8"), (b"cache-control", b"no-store")]))
+                return await send(dict(type="http.response.body", body=res.content))
+            except (psycopg.Error, httpx.HTTPError):
+                return await refuse(503)
         data = bytearray()
         while True:
             event = await receive()

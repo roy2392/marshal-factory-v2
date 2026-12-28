@@ -1,11 +1,17 @@
 "use server";
 
 import { Catalog, Connector } from "@factory/core";
-import { saveCatalog } from "@factory/db";
+import { saveCatalog, skillsAt } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
 import { probeConnector } from "../../../../jobs/probe-connector";
+
+export async function loadSkills(revision: number) {
+  await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM !== "azure" || !Number.isSafeInteger(revision) || revision < 1) return [];
+  return skillsAt(db().db, revision);
+}
 
 export async function saveAgents(revision: number, input: unknown) {
   const me = await requireCan("change_settings");

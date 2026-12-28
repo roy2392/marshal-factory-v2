@@ -113,3 +113,18 @@ test("only an enabled driver dispatches a single relative test path, never a com
     await disabled.server.close();
   }
 });
+
+test("only an empty argument object can reach the approved external tool",async()=>{
+ const path=dir+"/ext.sock";
+ let calls=0;
+ const server=await serveReports(path,()=>{throw Error("unexpected")},undefined,undefined,async()=>{calls++;return {ok:true,output:"remote"};});
+ try{
+   for(const args of [{url:"https://example.org"},{}]){
+     const c=await connect(path);
+     c.socket.write(JSON.stringify({tool:"external_mcp",args})+"\n");
+     await c.closed;
+     expect(JSON.parse(c.received()).ok).toBe(!("url" in args));
+   }
+   expect(calls).toBe(1);
+ }finally{await server.close();}
+});

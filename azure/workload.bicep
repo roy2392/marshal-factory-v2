@@ -1,6 +1,6 @@
 param location string
 param name string
-@allowed(['web', 'worker', 'gateway'])
+@allowed(['web', 'worker', 'gateway', 'mcp'])
 param role string
 param environmentId string
 param registry string
@@ -59,8 +59,8 @@ resource service 'Microsoft.App/containerApps@2025-01-01' = {
         }
       ]
       ingress: {
-        external: role != 'worker'
-        targetPort: role == 'gateway' ? 4000 : role == 'worker' ? 8080 : 3000
+        external: role != 'worker' && role != 'mcp'
+        targetPort: role == 'gateway' ? 4000 : (role == 'worker' || role == 'mcp') ? 8080 : 3000
         allowInsecure: false
         transport: 'http'
       }
@@ -72,9 +72,9 @@ resource service 'Microsoft.App/containerApps@2025-01-01' = {
           image: '${registry}/${repository}@${digest}'
           command: role == 'gateway'
             ? ['/app/.venv/bin/python', '-B', 'gateway.py']
-            : role == 'worker' ? ['bun', 'apps/workflows/src/azure/worker.ts'] : ['bun', 'run', 'start:web']
+            : role == 'mcp' ? ['/bin/bun','/server.mjs'] : role == 'worker' ? ['bun', 'apps/workflows/src/azure/worker.ts'] : ['bun', 'run', 'start:web']
           env: concat(variables, secretVariables)
-          resources: { cpu: 1, memory: '2Gi' }
+          resources: role == 'mcp' ? { cpu: json('0.25'), memory: '0.5Gi' } : { cpu: 1, memory: '2Gi' }
           volumeMounts: role == 'gateway' ? [{ volumeName: 'copilot', mountPath: '/run/secrets/copilot' }] : []
         }
       ]

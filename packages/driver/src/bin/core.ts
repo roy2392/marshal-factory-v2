@@ -511,7 +511,7 @@ class Step {
     const grant = harness === "codex" && auth.kind === "proxy" && auth.azure && auth.access;
     const permitted = grant && input.factoryCheck && known?.started && !known.finished && mcp.success &&
       known.title === "mcp.factory." + mcp.data.tool && [
-        "report_stage", "read_file", "list_files", ...(grant.reference ? ["read_reference"] : []), ...(grant.edit ? ["write_file"] : []),
+        "report_stage", "read_file", "list_files", ...(grant.external ? ["external_mcp"] : []), ...(grant.reference ? ["read_reference"] : []), ...(grant.edit ? ["write_file"] : []),
         ...(grant.runTests ? ["run_tests"] : []), ...(grant.requestPr ? ["request_pr"] : []),
       ].includes(mcp.data.tool);
     const options = permitted ? offered.filter(o => o.kind === "allow_once" && o.optionId === "allow_once") : this.turn.profile.denyPermissionRequests ? [] : offered;

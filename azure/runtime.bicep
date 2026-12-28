@@ -19,6 +19,8 @@ param oauthClientId string = ''
 param inferenceSecretName string
 param factoryImageDigest string
 param gatewayImageDigest string
+param mcpServers array = []
+param mcpBindings array = []
 @minValue(1)
 @maxValue(100)
 param maxJobUsd int
@@ -97,7 +99,7 @@ var bindings = [
     { name: 'auth', key: '${prefix}-auth', variable: 'BETTER_AUTH_SECRET' }
     { name: 'login', key: '${prefix}-login', variable: 'GITHUB_CLIENT_SECRET' }
   ])
-  concat(common, [{ name: 'database', key: '${prefix}-worker-db', variable: 'DATABASE_URL' }])
+  concat(common, [{ name: 'database', key: '${prefix}-worker-db', variable: 'DATABASE_URL' }], mcpBindings)
   [
     { name: 'ledger', key: '${prefix}-ledger-db', variable: 'MARSHAL_LEDGER_URL' }
     { name: 'pem', key: inferenceSecretName, variable: '' }
@@ -128,11 +130,13 @@ var config = [
     AZURE_SANDBOX_IMAGE: sandboxDiskId
     AZURE_SANDBOX_VNET: poolLink
     AZURE_SANDBOX_REPOS: join(allowedRepositories, ',')
+    MARSHAL_MCP_SERVERS: string(mcpServers)
     AZURE_LITELLM_URL: 'https://${prefix}-gateway.${domain}'
   }
   {
     GITHUB_INFERENCE_APP_ID: inferenceAppId
     GITHUB_INFERENCE_INSTALLATION_ID: installationId
+    MARSHAL_MCP_WORKER: 'https://${prefix}-worker.internal.${domain}'
     JOB_CAP_NANO_USD: '${maxJobUsd}000000000'
     LITELLM_LOCAL_MODEL_COST_MAP: 'True'
   }

@@ -207,3 +207,14 @@ class ManagedLimits(unittest.TestCase):
             limits(policy, "codex", body, 1)
         policy["codex"]["reference"] = True
         self.assertEqual(limits(policy, "codex", body, 1), (1, 10))
+
+    def test_external_tool_requires_explicit_live_grant(self):
+        from gateway import limits
+        for harness, prefix in (("codex",""), ("claude","mcp__factory__"), ("copilot","factory-")):
+            policy = dict(jobCents=60, jobCalls=12)
+            policy[harness] = {"enabled":True}
+            body = {"tools":[{"name":prefix+"external_mcp"}]}
+            with self.assertRaises(Denied):
+                limits(policy,harness,body,1)
+            policy[harness]["external"] = True
+            self.assertEqual(limits(policy,harness,body,1),(1,12))

@@ -1,10 +1,11 @@
-import { SandboxId } from "@factory/core";
-import type { Database } from "@factory/db";
+import { SandboxId, Remote } from "@factory/core";
+import { claimMcp, completeMcp, type Database } from "@factory/db";
 import { createLens, loadLensScript, Sha, WorkspacePath } from "@factory/driver/lens";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { azureSandbox } from "./sandbox";
 import { probeConnector } from "./probe-connector";
+import { listings, remoteMcp } from "./remote-mcp";
 import { required } from "./dispatch";
 
 const request = z.strictObject({
@@ -30,12 +31,30 @@ export function serveLens(database: Database) {
     async fetch(req) {
       const auth = Buffer.from(req.headers.get("authorization") ?? "");
       const route = new URL(req.url).pathname;
-      if (req.method !== "POST" || !["/lens","/mcp-check"].includes(route) || auth.length !== expected.length || !timingSafeEqual(auth, expected))
+      if (route === "/mcp-invoke" && req.method === "POST") {
+        const m = /^Bearer (sft1\.[A-Za-z0-9_-]{1,270}\.[A-Za-z0-9_-]{43})$/.exec(auth.toString());
+        const grant = m?.[1] ? await claimMcp(database.pool, m[1]) : null;
+        if (!grant) return new Response(null, { status: 403 });
+        const text = await remoteMcp(grant.remote, "invoke");
+        if (!(await completeMcp(database.pool, grant.turn))) return new Response(null, { status: 403 });
+        return new Response(text, { headers: { "cache-control": "no-store" } });
+      }
+      if (
+        req.method !== "POST" ||
+        !["/lens", "/mcp-check", "/mcp-servers"].includes(route) ||
+        auth.length !== expected.length ||
+        !timingSafeEqual(auth, expected)
+      )
         return new Response(null, { status: 404 });
+      if (route === "/mcp-servers") return Response.json(listings());
       if (route === "/mcp-check") {
-        const check=z.strictObject({runTests:z.boolean(),requestPr:z.boolean(),reference:z.boolean()}).safeParse(await req.json().catch(()=>null));
-        if(!check.success) return new Response(null,{status:400});
-        return new Response(probeConnector(check.data));
+        const check = z
+          .strictObject({ runTests: z.boolean(), requestPr: z.boolean(), reference: z.boolean(), remote: Remote.optional() })
+          .safeParse(await req.json().catch(() => null));
+        if (!check.success) return new Response(null, { status: 400 });
+        const local = probeConnector(check.data);
+        if (!check.data.remote || !local.startsWith("Connected")) return new Response(local);
+        return new Response(await remoteMcp(check.data.remote, "probe"));
       }
       const input = request.safeParse(await req.json().catch(() => null));
       if (!input.success) return new Response(null, { status: 400 });

@@ -519,6 +519,13 @@
       "when": 1798457649959,
       "tag": "0073_agent_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798462149983,
+      "tag": "0074_external_mcp",
+      "breakpoints": true
     }
   ]
 }

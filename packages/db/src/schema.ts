@@ -778,6 +778,8 @@ export const agentPlans = pgTable("agent_plans", {
   plan: jsonb("plan").notNull(),
 });
 export const agentSteps = pgTable("agent_steps", {
+  mcpStartedAt: timestamp("mcp_started_at", { withTimezone:true }),
+  mcpCompletedAt: timestamp("mcp_completed_at", { withTimezone:true }),
   turn: text("turn").primaryKey(),
   job: text("job").notNull(),
   position: integer("position").notNull(),
