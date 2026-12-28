@@ -1,5 +1,9 @@
 # The turn contract: Phase 1 steps 4 to 7 (synthesis)
 
+The [Azure profile](azure.md) keeps ACP and the turn cursor. Copilot CLI and the private Codex profile require an Azure grant and a validated tool policy. Claude Code and Copilot CLI refuse ACP permission escalations. Codex permits one-time approvals only for known factory MCP calls matching the turn grant. The driver filters MCP capabilities and enforces proposal and test permissions at its socket. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
+
+A managed Azure job pins its plan in the claim transaction. Each turn request atomically records the step, harness and model. A `follow_up` cause points to the completed turn, advances exactly one step and uses a new session. Ordinary answers keep the current profile. An attempt retry starts at step one with the same budget ledger. The reactor only converts the explicit workflow handoff question into a follow-up after terminal success and the publication check. See [agent workflow controls](azure.md#agent-profiles-and-workflows).
+
 One line: **the turn stream in Postgres is the only cursor.** The driver numbers every line of its log (`seq` 1, 2, 3, …). The ingester stores line `seq` on stream `turn:<turnId>` at stream version `seq`, so a duplicate hits an idempotency key and a gap hits a version fence. A retried or second task asks the database for the stream head and follows from there. The task is a pure step machine over facts, and every side effect has its fact on the attempt stream before or after it, as the table in §4.2 says.
 
 Grounded in `main` at `72d9bb5` plus step 3 on `phase-1-sandbox` (`bbbff0b`): `packages/sandbox/src/{client,api,base-snapshot}.ts`, `packages/sandbox/provision/base.sh`, `packages/core/src/{ids,stages,turns,branch}.ts`, `packages/db/src/{store,read,streams,catalog,projections,schema,base-snapshots}.ts`, `packages/testing/src/sandbox.ts`, `apps/workflows/src/{index,base-snapshot}.ts`, `@renderinc/sdk` 1.10.0 type declarations, `docs/architecture.md`, `docs/spikes/02-live-results.md`, and the S4 measurements from 2026-11-24.
@@ -151,7 +155,7 @@ packages/driver/    NEW. Two bundles for the sandbox plus one host module for th
   src/bin/core.ts   driverStep(): pure reducer (ACP lifecycle, normalization, coalescing, control, permission policy)
   src/bin/shell.ts  runDriver(): wires ACP SDK, LogWriter, report socket, control dir and agent process to driverStep
   src/bin/acp.ts    the ACP SDK connection. ACP wire types never leave this file and core.ts's private parser
-  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok)
+  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok, Azure Copilot CLI)
   src/bin/report-socket.ts  UDS server: ReportRequest in, ReportReply out
   src/bin/changes.ts        step 7: bounded change set written to a file
   src/report-mcp/main.ts    stdio MCP server (report_stage, request_pr) → UDS   → bundled to report-mcp.js
@@ -433,7 +437,7 @@ export const TurnInput = z.strictObject({
   resume: z.strictObject({ session_id: z.string().max(ID_MAX) }).nullable(),  // from the DB (attempts.session_id), never the sandbox. null in Phase 1
   cwd: z.string().regex(/^\/workspace\/[\w.-]+$/),
   model: z.string().max(100).nullable(),
-  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok"
+  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok" | "copilot"
   auth: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("proxy"), base_url: z.url(), token: /* LLM_TOKEN_PATTERN: sft1.<turn>.<mac> */ z.string() }),  // Claude only; derived from the turn id, so a retry uploads the same bytes
     z.strictObject({ kind: z.literal("api_key"), value: z.string() }),  // every harness: the stored API key
@@ -1497,3 +1501,7 @@ Guard breaks run once for this unit (each reverted at once):
 ## Next implementation step
 
 Write `packages/events` (`define`, `limits`, `agent`, `registry`, `line`) with its codec and registry tests, and move the existing catalog into it. Every later unit, from the driver to the timeline, is built against that file.
+
+### External reads on an Azure agent step
+
+The server pins the approved connector, tool, server version, skill text and resources at job creation. The Factory stdio tool external_mcp accepts no arguments. The driver owns its transport and the worker owns OAuth. A conditional update on agent_steps permits at most one request for a live turn. Completion is recorded after a successful response and a second grant check. A missing completion prevents automatic handoff for a step that requires a remote read. A failed call may consume its one attempt. Human review still gates publication.

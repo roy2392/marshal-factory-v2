@@ -10,7 +10,7 @@ export interface IngestDeps extends IntakeDeps {
   links: { readonly [S in ExternalSource]?: () => Promise<SourceLink<S> | null> };
 }
 
-export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "bad_label", "job_pruned", "too_many_attempts"] as const;
+export const INGEST_REFUSALS = ["route_unavailable", "repo_unavailable", "not_permitted", "no_repo", "bad_label", "job_pruned", "too_many_attempts"] as const;
 export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 
 /** `repo`: the repo a filing routed to, when it has one. `note`: what is wrong with a `bad_label`. */

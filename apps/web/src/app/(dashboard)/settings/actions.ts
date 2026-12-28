@@ -41,6 +41,9 @@ export async function saveSettings(_previous: SettingsState, form: FormData): Pr
     const issue = next.error.issues[0];
     return { kind: "error", message: issue?.message ?? "Those settings are not valid.", field: issue?.path[0] as SettingsField | undefined };
   }
+  if (process.env.FACTORY_PLATFORM === "azure" && next.data.defaultHarness && !(await harnessConnected(db().db, next.data.defaultHarness, next.data.defaultModel))) {
+    return { kind: "error", message: "Choose an enabled harness and its assigned LiteLLM model.", field: "defaultHarness" };
+  }
   const { defaultHarness } = next.data;
   if (defaultHarness !== (await loadSettings(db().db)).defaultHarness && !(await harnessConnected(db().db, defaultHarness))) return { kind: "error", message: unconnectedDefault(defaultHarness), field: "defaultHarness" };
   const result = await changeSettings(db().db, { next: next.data, by: owner.actor, requestId: requestId.data, basedOn: basedOn.data });

@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { ComputeRateProvider } from "@/components/compute-rate";
+import { PlatformProvider } from "@/components/platform";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, foldFeed, type JobView } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
@@ -49,12 +50,12 @@ const TURN_2 = TurnId.parse("turn_b");
 const turn2 = (event: FeedEvent["event"]): FeedEvent => ({ ...at(event), turn: TURN_2 });
 const interrupted = (): FeedEvent[] => [...running(), at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "interrupted", last_seq: 6, cost_usd: null } })];
 
-const header = (view: JobView) =>
+const header = (view: JobView, azure = false) =>
   renderToStaticMarkup(
     <ComputeRateProvider usdPerHour={0.158}>
       <MeProvider me={{ actor: ME, role: "owner" }}>
         <ActorNamesProvider names={{ [ME]: "octocat" }}>
-          <ReplayHeader job="dashboard:abc" view={view} status="live" readAt={T0 + 60_000} />
+          <PlatformProvider azure={azure}><ReplayHeader job="dashboard:abc" view={view} status="live" readAt={T0 + 60_000} /></PlatformProvider>
         </ActorNamesProvider>
       </MeProvider>
     </ComputeRateProvider>,
@@ -303,4 +304,16 @@ describe("the run replay", () => {
     expect(headings[card]).toBeNull();
     expect(headings[card + 1]).toBe("Starting");
   });
+});
+
+test("the same proxy credential displays the deployment's provider and only Azure shows factory test counts", () => {
+  const view = foldFeed(EMPTY_VIEW, running());
+  const turn = view.turns[0]!;
+  turn.credential = "proxy";
+  turn.tests = [{ call: "t", path: "a.test.ts", status: "passed", exit: 0, counts: { passed: 9, failed: 0, skipped: 0, todo: 0 } }];
+  const live = text(header(view, true));
+  expect(live).toContain("GitHub Copilot");
+  expect(live).toContain("9 passed · 0 failed");
+  expect(live).not.toMatch(/Render|Server key/);
+  expect(text(header(view))).toContain("Server key");
 });

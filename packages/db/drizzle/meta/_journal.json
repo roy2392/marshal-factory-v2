@@ -484,6 +484,48 @@
       "when": 1797283295279,
       "tag": "0068_github_app_first_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798381865951,
+      "tag": "0069_chilly_siren",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798383431878,
+      "tag": "0070_azure_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798445495938,
+      "tag": "0071_azure_harness_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798457483073,
+      "tag": "0072_agent_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798457649959,
+      "tag": "0073_agent_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798462149983,
+      "tag": "0074_external_mcp",
+      "breakpoints": true
     }
   ]
 }

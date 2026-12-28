@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +49,7 @@ test("an instance sees a sandbox another live instance created after it started"
 test("concurrent creates from separate processes all survive in a shared root", async () => {
   const root = mkdtempSync(`${tmpdir()}/local-sandbox-shared-`);
   roots.push(root);
-  const module = new URL("./local-sandbox.ts", import.meta.url).pathname;
+  const module = fileURLToPath(new URL("./local-sandbox.ts", import.meta.url));
   const script = `import { LocalSandboxApi } from ${JSON.stringify(module)}; const api = new LocalSandboxApi({}, { root: ${JSON.stringify(root)} }); for (let i = 0; i < 5; i++) await api.create({}); api.dispose();`;
   const runs = Array.from({ length: 8 }, () => Bun.spawn(["bun", "-e", script], { env: { ...process.env }, stderr: "inherit" }));
   expect(await Promise.all(runs.map((run) => run.exited))).toEqual(Array(8).fill(0));
@@ -62,7 +63,7 @@ test("listing a shared root while other processes terminate sandboxes never fail
   roots.push(root);
   const api = new LocalSandboxApi({}, { root });
   const ids = await Promise.all(Array.from({ length: 200 }, async () => (await api.create({})).id));
-  const module = new URL("./local-sandbox.ts", import.meta.url).pathname;
+  const module = fileURLToPath(new URL("./local-sandbox.ts", import.meta.url));
   const terminator = Bun.spawn(["bun", "-e", `import { LocalSandboxApi } from ${JSON.stringify(module)}; const api = new LocalSandboxApi({}, { root: ${JSON.stringify(root)} }); for (const id of ${JSON.stringify(ids)}) await api.terminate(id); api.dispose();`], { env: { ...process.env }, stderr: "inherit" });
   let done = false;
   const exited = terminator.exited.finally(() => (done = true));

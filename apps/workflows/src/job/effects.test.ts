@@ -90,6 +90,27 @@ describeDb("the merge, revert and comment effects", () => {
   const puts = (github: FakeGitHub) => github.calls.filter((call) => call.method === "PUT");
   const jobFacts = async (c: Started<Claimed>, type: string) => (await readStream(pg.db, `job:${c.job}`)).filter((e) => e.type === type);
 
+  test("Azure waits for the owner even on green CI and refuses the old approval when the head moves", async () => {
+    const { c, github, deps } = await withGreenPr();
+    const azure = { ...deps, requireHumanReview: true };
+    await advanceJob(azure, { job: c.job });
+    expect(puts(github)).toHaveLength(0);
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "approve_merge", headSha: HEAD, requestId: randomUUID() })).toMatchObject({ ok: true });
+    github.refs.set(`${repo}#factory/pr-1`, "f".repeat(40));
+    await advanceJob(azure, { job: c.job });
+    expect(puts(github)).toHaveLength(0);
+    expect(await jobFacts(c, "merge.recorded")).toHaveLength(0);
+  });
+
+  test("Azure permits the owner-approved head", async () => {
+    const { c, github, deps } = await withGreenPr();
+    const azure = { ...deps, requireHumanReview: true };
+    await advanceJob(azure, { job: c.job });
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "approve_merge", headSha: HEAD, requestId: randomUUID() })).toMatchObject({ ok: true });
+    await advanceJob(azure, { job: c.job });
+    expect(puts(github)).toHaveLength(1);
+  });
+
   test("a crash after the GitHub merge records one merge.recorded and makes no second PUT", async () => {
     const { c, github, deps } = await withGreenPr();
     await advanceJob(deps, { job: c.job });

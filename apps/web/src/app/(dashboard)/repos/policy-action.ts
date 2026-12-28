@@ -53,6 +53,9 @@ export async function saveRepoPolicy(_previous: RepoPolicyState, form: FormData)
     return { kind: "error", message: issue?.message ?? "That policy is not valid.", field: issue?.path[0] as RepoPolicyField | undefined };
   }
   const { repo, requestId, revision } = ids.data;
+  if (process.env.FACTORY_PLATFORM === "azure" && next.data.defaultHarness && !(await harnessConnected(db().db, next.data.defaultHarness, next.data.defaultModel))) {
+    return { kind: "error", message: "Choose an enabled harness and its assigned LiteLLM model.", field: "defaultHarness" };
+  }
   const harness = next.data.defaultHarness;
   const current = (await listRepos(db().db)).find((row) => row.fullName === repo)?.policy.defaultHarness ?? null;
   if (harness !== null && harness !== current && !(await harnessConnected(db().db, harness))) return { kind: "error", message: unconnectedDefault(harness), field: "defaultHarness" };

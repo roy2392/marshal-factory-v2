@@ -50,7 +50,7 @@ export const jobEgress = (llmBaseUrl: string): NetworkPolicy => ({ type: "allow-
 
 export const llmBaseUrl = (publicUrl: string) => new URL("/api/llm", publicUrl).toString();
 
-export type ProviderSecrets = { provider: ProviderId; values: readonly HandedSecret[] };
+export type ProviderSecrets = { provider: ProviderId | "copilot"; values: readonly HandedSecret[] };
 
 export const prSecrets = (keys: SealingKeys, turn: TurnId, credential: ProviderSecrets | null = null): Secret[] => [
   { name: "ANTHROPIC_AUTH_TOKEN", value: llmTurnToken(keys, turn) },
@@ -67,7 +67,7 @@ function credentialSecrets(name: string, values: readonly HandedSecret[]): Secre
 
 export async function jobPrSecrets(db: Db, keys: SealingKeys, turn: TurnId, handed: readonly HandedSecret[]): Promise<Secret[]> {
   const harness = await harnessOfTurn(db, turn);
-  const opened = await unsealConnection(db, keys, harness);
+  const opened = harness === "copilot" ? null : await unsealConnection(db, keys, harness);
   return prSecrets(keys, turn, { provider: harness, values: [...handed, ...(opened ? authSecretValues(authOf(opened.secret)) : [])] });
 }
 

@@ -1,7 +1,7 @@
 import { AttemptNumber, JobId, purposeOf, RECIPE_PATH, recipeChangeProblem, type RecipeChangeScope, type TaskAttempt, type TaskStarter, TurnId } from "@factory/core";
-import { type Db, kickJob, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, recordPrHead, recordPrResult, Superseded } from "@factory/db";
+import { type Db, kickJob, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, recordPrHead, recordPrResult, stopRequested, Superseded } from "@factory/db";
 import { driverHost, type DriverHostOptions, type HandedSecret, handedSecretsOf } from "@factory/driver/host";
-import { GitHubError, type PrOutcome, type PrReader, type PullRequests, type ScreenshotsInput } from "@factory/github";
+import { GitHubError, type ChangeSet, type PrOutcome, type PrReader, type PullRequests, type ScreenshotsInput } from "@factory/github";
 import type { SandboxClient } from "@factory/sandbox";
 import { z } from "zod";
 import { classify } from "../failure";
@@ -20,6 +20,7 @@ export type PrCrashPoint = (typeof PR_CRASH_POINTS)[number];
 export interface PrDeps {
   db: Db;
   tasks: TaskStarter;
+  reviewPublication?: (handoff: PrHandoff, changes: ChangeSet) => Promise<"approved" | "waiting" | "blocked">;
   sandboxes: SandboxClient;
   driver: DriverHostOptions;
   pullRequests: (turn: TurnId, handed: readonly HandedSecret[]) => Promise<PullRequests | null>;
@@ -28,7 +29,9 @@ export interface PrDeps {
   log: (msg: string, fields?: Record<string, unknown>) => void;
 }
 
-export type OpenPrRun = PrResult | { kind: "already"; settled: PrSettled } | { kind: "superseded" };
+class AwaitingOwner extends Error {}
+
+export type OpenPrRun = { kind: "review" } | PrResult | { kind: "already"; settled: PrSettled } | { kind: "superseded" };
 
 export async function openPr(deps: PrDeps, input: OpenPrInput, attempt: TaskAttempt): Promise<OpenPrRun> {
   const handoff = await loadPrHandoff(deps.db, { job: input.job, attempt: input.attempt, turn: input.turn_id, requestSeq: input.request_seq });
@@ -54,6 +57,7 @@ export async function openPr(deps: PrDeps, input: OpenPrInput, attempt: TaskAtte
     result = await attemptPr(deps, handoff, attempt.last);
   } catch (error) {
     if (error instanceof Superseded) return superseded();
+    if (error instanceof AwaitingOwner) return { kind: "review" };
     const failure = classify(error);
     deps.log("openPr failed", { turn: input.turn_id, run: attempt.runId, failure: failure.kind, lastAttempt: attempt.last, detail: failure.detail });
     if (failure.kind === "transient" && !attempt.last) throw error;
@@ -90,6 +94,12 @@ async function attemptPr(deps: PrDeps, handoff: PrHandoff, lastAttempt: boolean)
   if (!scope) return { kind: "failed", reason: "no_github_app", detail: "create the App from GitHub App setup" };
   const recipeProblem = recipeChangeProblem(changes, scope);
   if (recipeProblem) return { kind: "failed", reason: "invalid_recipe", detail: recipeProblem };
+  if (deps.reviewPublication) {
+    if (handoff.claimedScreenshots || changes.truncated) return { kind: "failed", reason: "open_failed", detail: "Only complete changes without attachments can go to Azure review." };
+    const review = await deps.reviewPublication(handoff, changes);
+    if (review === "waiting") throw new AwaitingOwner();
+    if (review !== "approved" || (await stopRequested(deps.db, handoff.job))) return { kind: "failed", reason: "open_failed", detail: "The owner did not authorize this publication." };
+  }
   const readout = handoff.claimedScreenshots ? await host.screenshots(handoff.turn, handoff.claimedScreenshots.claims) : null;
   // An earlier attempt may have opened the PR with these screenshots before it crashed, so a failed read retries rather than record them unreadable.
   if (handoff.claimedScreenshots && readout === null && !lastAttempt) throw new Error(`the sandbox handed back no screenshots for ${handoff.turn}`);

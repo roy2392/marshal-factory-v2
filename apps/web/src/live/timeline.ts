@@ -63,6 +63,7 @@ import {
 import type { FeedEvent } from "@factory/db";
 import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrEvidence, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
 import { type RetryClose, retryRefusedText, type RetryRefusal } from "../jobs/refusals";
+import { finishTest, startTest, type TestRun } from "./test-runs";
 import { type AttemptTrace, EMPTY_TRACE, traceCallEnded, traceWith } from "./attempt-trace";
 import { outcomeText, type RetryFacts } from "./format";
 
@@ -189,6 +190,8 @@ export interface TurnPr {
 }
 
 export interface TurnSummary {
+  handoff?:boolean;
+  tests?: TestRun[];
   id: TurnId;
   n: number;
   state: TurnState;
@@ -567,7 +570,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       if (control) setControl(control, advance("applied", "turn"));
       view.prompt ??= event.payload.prompt;
       view.commandFacts.push({ kind: "turn_requested", turn: event.payload.turn_id });
-      view.turns.push({ id: event.payload.turn_id, n: event.payload.n, state: "pending", outcome: null, credential: null, costUsd: null, tokens: null, started: false, pr: null, session: null });
+      view.turns.push({ ...(cause?.kind==="follow_up"?{handoff:true}:{}),id: event.payload.turn_id, n: event.payload.n, state: "pending", outcome: null, credential: null, costUsd: null, tokens: null, started: false, pr: null, session: null });
       return add({ key, at, kind: "turn", turn: event.payload.turn_id, n: event.payload.n, mark: { phase: "requested", prompt: event.payload.prompt } });
     }
     case "turn.dispatched":
@@ -582,6 +585,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "turn.ended": {
       const { turn_id, outcome, cost_usd } = event.payload;
       const t = summary(turn_id);
+      if (t?.tests) t.tests = t.tests.map((run) => run.status === "running" ? { ...run, status: "unknown" } : run);
       if (t) Object.assign(t, { state: OUTCOMES[outcome].state, outcome, costUsd: cost_usd ?? t.costUsd });
       const metering = turnMetering(t ?? { credential: null, costUsd: cost_usd, tokens: null });
       view.items.forEach((item, i) => {
@@ -723,11 +727,16 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "tool.started": {
       if (!turn) return;
       const { call_id, title, kind, input } = event.payload;
+      const t = summary(turn);
+      const test = startTest(call_id, title, input);
+      if (t && test && !t.tests?.some((run) => run.call === call_id)) t.tests = [...(t.tests ?? []), test];
       return add({ key, at, kind: "tool", turn, callId: call_id, title, toolKind: kind, status: "running", input, output: null, diffs: [], endedAt: null }, `tool:${turn}:${call_id}`);
     }
     case "tool.finished": {
       if (!turn) return;
       const { call_id, status, output, diffs } = event.payload;
+      const t = summary(turn);
+      if (t?.tests) t.tests = t.tests.map((run) => run.call === call_id ? finishTest(run, status, output) : run);
       view.trace = traceCallEnded(view.trace, turn, call_id);
       if (update(`tool:${turn}:${call_id}`, (item) => (item.kind === "tool" ? { ...item, status, output, diffs, endedAt: at } : item))) return;
       return add({ key, at, kind: "tool", turn, callId: call_id, title: call_id, toolKind: "other", status, input: "", output, diffs, endedAt: at }, `tool:${turn}:${call_id}`);

@@ -8,6 +8,7 @@ import type { SourceLinks } from "../sources/links";
 import type { JobCrashHook } from "./crash";
 
 export interface JobDeps {
+  requireHumanReview?: boolean;
   db: Db;
   runId: string;
   tasks: TaskStarter;

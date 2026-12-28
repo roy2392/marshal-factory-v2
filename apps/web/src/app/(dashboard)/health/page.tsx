@@ -1,5 +1,6 @@
-import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
-import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
+import { latestAzureCall } from "../../../azure-readings";
+import { AZURE_HARNESSES, can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { loadAzurePolicy, type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
 import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -78,11 +79,18 @@ function Sources({ r, now }: { r: HealthReadings; now: Date }) {
 
 /** Which harnesses can run, and on what: the server key runs Claude Code with no saved connection. */
 function connectionsReading(r: HealthReadings): string {
+  if (process.env.FACTORY_PLATFORM === "azure") return "GitHub Copilot via LiteLLM";
   const runs = [...(r.serverKey ? [`${HARNESSES.claude.label} on the server key`] : []), ...r.connections.map((c) => `${HARNESSES[c.provider].label} on ${METHOD_ON[c.method]}`)];
   return runs.length > 0 ? runs.join(" · ") : "No harness can run";
 }
 
 function Connections({ r, now }: { r: HealthReadings; now: Date }) {
+  if (process.env.FACTORY_PLATFORM === "azure") return (
+    <Rows>
+      <dt>Configured route</dt><dd>Sonnet 5.5 and GPT-5.3-Codex via private LiteLLM</dd>
+      <dt>Model provider</dt><dd>GitHub Copilot · GitHub App</dd>
+    </Rows>
+  );
   return (
     <Rows>
       <dt>Claude Code server key</dt>
@@ -101,6 +109,10 @@ function Connections({ r, now }: { r: HealthReadings; now: Date }) {
 }
 
 function groupLine(group: SweepGroup): string {
+  if (process.env.FACTORY_PLATFORM === "azure") {
+    if (group.state !== "counted") return "Azure ACA sandbox group count unavailable";
+    return typeof group.limit === "number" ? groupShort(group) : `${group.inGroup} live · limit unavailable`;
+  }
   if (group.state === "not_listed") return "Not found in the Render workspace";
   if (group.state === "list_failed") return "Unknown, Render's group list could not be read";
   if (group.state === "invalid_id") return "Unknown, RENDER_SANDBOX_GROUP_ID is not a group id";
@@ -214,7 +226,21 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const owner = can(me.role, "change_settings");
   const now = new Date();
   const [r, overview, history, { base }] = await Promise.all([healthReadings(now, { askGitHub: owner }), owner ? newestBaseSnapshotOverview(db().db) : null, snapshotHistory(db().db, BUILD_SLOTS), searchParams]);
+  const azure = process.env.FACTORY_PLATFORM === "azure";
+  const routes = azure ? (await loadAzurePolicy(db().db)).policy : null;
+  const enabled = routes ? AZURE_HARNESSES.filter(id => routes[id].enabled).map(id => HARNESSES[id].label) : [];
   const health = healthOf(r, now);
+  const latestCall = azure ? await latestAzureCall(db().pool) : undefined;
+  if (azure) {
+    health.connections = latestCall?.succeeded
+      ? { level: "ok", reasons: [] }
+      : { level: "warn", reasons: [latestCall ? "The latest settled model call did not complete successfully." : "No settled model call recorded yet."] };
+    if (!enabled.length) health.connections = { level: "warn", reasons: ["All harnesses are disabled."] };
+    health.reconcile.reasons = health.reconcile.reasons.map((reason) =>
+      reason.replaceAll("factory-reconcile Cron Job on Render", "Azure ACA worker").replaceAll("factory-reconcile Cron Job", "Azure ACA scheduler").replaceAll("Check it on Render.", "Check the Azure ACA worker."));
+    health.sandboxes.reasons = health.sandboxes.reasons.map((reason) =>
+      /Render|RENDER_SANDBOX_GROUP_ID/.test(reason) ? "Check the Azure ACA sandbox group, quota and worker access." : reason);
+  }
   const levels = Object.values(health).map((section) => section.level);
   const overall = worstLevel(levels);
   const attention = levels.filter((level) => level !== "ok").length;
@@ -238,18 +264,18 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     {
       id: "connections",
       title: "Provider connections",
-      description: "The harnesses a job can run on.",
+      description: azure ? "Configured route and latest settled model call. No active probe." : "The harnesses a job can run on.",
       ...health.connections,
-      reading: connectionsReading(r),
+      reading: azure ? enabled.join(" · ") || "All harnesses disabled" : connectionsReading(r),
       // Provider connections are configuration: with only the server's key nothing was ever saved, which is not a missing reading.
-      updated: lastSaved ? <When at={lastSaved} now={now} /> : null,
-      detail: <Connections r={r} now={now} />,
+      updated: azure ? whenOr(latestCall?.settled_at, now) : lastSaved ? <When at={lastSaved} now={now} /> : null,
+      detail: <><Connections r={r} now={now} />{azure && latestCall && <p className="text-xs">Latest settled call · {latestCall.succeeded ? "Completed" : "Unsuccessful"}</p>}</>,
       fix: fix("/settings/harnesses", "Open Harnesses"),
     },
     {
       id: "sandboxes",
       title: "Sandboxes",
-      description: "Live Render sandboxes, from the last sweep.",
+      description: azure ? "Live Azure ACA sandboxes at the last sweep." : "Live Render sandboxes, from the last sweep.",
       ...health.sandboxes,
       reading: r.sweep ? `${groupShort(r.sweep.reading.group)} · ${r.sweep.reading.listed} in the workspace` : "No sweep yet",
       updated: whenOr(r.sweep?.at, now),
@@ -259,7 +285,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     {
       id: "reconcile",
       title: "Reconcile",
-      description: "A Render Workflows task that a Render Cron Job starts when something is due, at least every 10 minutes. It kicks due jobs, builds snapshots and sweeps sandboxes.",
+      description: azure ? "The Azure ACA worker reconciles due jobs and sweeps sandboxes." : "A Render Workflows task that a Render Cron Job starts when something is due, at least every 10 minutes. It kicks due jobs, builds snapshots and sweeps sandboxes.",
       ...health.reconcile,
       reading: tickSummary(r.tick?.steps ?? null),
       updated: whenOr(r.tick?.at, now),
@@ -268,12 +294,12 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     },
     {
       id: "snapshots",
-      title: "Snapshots",
-      description: "The base image, a Render sandbox snapshot every sandbox starts from, and each repo's warm snapshot.",
+      title: azure ? "Sandbox image" : "Snapshots",
+      description: azure ? "Each Azure ACA attempt starts from a private disk image." : "The base image, a Render sandbox snapshot every sandbox starts from, and each repo's warm snapshot.",
       ...health.snapshots,
       reading: `Base: ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
       updated: whenOr(newestBase?.finishedAt ?? newestBase?.startedAt, now),
-      detail: <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} ticking={r.tick !== null} /> : null} />,
+      detail: azure ? <p>Private disk image · {BASE[r.base]}</p> : <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} ticking={r.tick !== null} /> : null} />,
       // Repositories fixes a warm snapshot, never the base image, which the detail's own Build again restarts.
       fix: r.warm.some((w) => !w.ready) ? fix("/repos", "Open Repositories") : null,
     },
@@ -303,7 +329,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         </span>
       }
     >
-      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} ticking={r.tick !== null} />} />
+      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={azure ? null : <BuildBars images={imagesOf(r, history, owner)} ticking={r.tick !== null} />} />
     </Page>
   );
 }

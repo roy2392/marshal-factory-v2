@@ -79,7 +79,7 @@ export type DriverInput =
   | { kind: "acp.error"; request: RequestId; error: AcpError }
   | { kind: "acp.update"; update: unknown; now: number }
   | { kind: "acp.notification"; method: string; params: unknown }
-  | { kind: "acp.permission"; request: RequestId; toolCall: unknown; options: unknown }
+  | { kind: "acp.permission"; factoryCheck?: boolean; request: RequestId; toolCall: unknown; options: unknown }
   | { kind: "report"; request: ReportRequest; replyTo: ReportConnectionId }
   | { kind: "control"; message: ControlMessage; now: number }
   | { kind: "control.rejected"; name: string; error: string }
@@ -400,6 +400,9 @@ class Step {
         const chunk = Chunk.safeParse(raw);
         if (!chunk.success) return this.unknown(kind, "bad_update");
         const content = chunk.data.content;
+        if (this.turn.profile.harness === "copilot" && kind === "agent_message_chunk" && content.type === "text" && /^Error: (?:Authentication failed with provider|Failed to (?:connect|send)|Provider error|API error|Request failed)/i.test(content.text ?? "")) {
+          return this.fail("gateway_refused", "Copilot CLI could not complete the private gateway request. Check usage and policy.");
+        }
         if (content.type === "text" && content.text) this.chunk(kind === "agent_message_chunk" ? "assistant" : "thought", content.text, now);
         return;
       }
@@ -501,12 +504,22 @@ class Step {
 
   private permission(input: Extract<DriverInput, { kind: "acp.permission" }>) {
     const call = ToolCall.partial().safeParse(input.toolCall).data;
-    const options = PermissionOptions.safeParse(input.options).data ?? [];
+    const offered = PermissionOptions.safeParse(input.options).data ?? [];
+    const { auth, harness } = this.turn.input;
+    const known = call?.toolCallId ? this.state.tools.get(call.toolCallId) : undefined;
+    const mcp = z.object({ server: z.literal("factory"), tool: z.string() }).safeParse(known?.input);
+    const grant = harness === "codex" && auth.kind === "proxy" && auth.azure && auth.access;
+    const permitted = grant && input.factoryCheck && known?.started && !known.finished && mcp.success &&
+      known.title === "mcp.factory." + mcp.data.tool && [
+        "report_stage", "read_file", "list_files", ...(grant.external ? ["external_mcp"] : []), ...(grant.reference ? ["read_reference"] : []), ...(grant.edit ? ["write_file"] : []),
+        ...(grant.runTests ? ["run_tests"] : []), ...(grant.requestPr ? ["request_pr"] : []),
+      ].includes(mcp.data.tool);
+    const options = permitted ? offered.filter(o => o.kind === "allow_once" && o.optionId === "allow_once") : this.turn.profile.denyPermissionRequests ? [] : offered;
     const skip = options.find((o) => o.optionId === ASK_QUESTION_SKIP);
     const allow = skip ? undefined : options.find((o) => o.kind === "allow_once" || o.kind === "allow_always");
     const callId = clip(call?.toolCallId || "unknown", ID_MAX);
     const title = clip(call?.title ?? this.state.tools.get(callId)?.title ?? "tool", TITLE_MAX);
-    const reason = skip ? "the factory skips questions; the agent decides" : allow ? "the factory allows every tool in its sandbox" : "no allow option was offered";
+    const reason = permitted && allow ? "one approved factory MCP operation" : grant ? "outside the factory MCP grant" : skip ? "the factory skips questions; the agent decides" : allow ? "the factory allows every tool in its sandbox" : "no allow option was offered";
     this.endMessage();
     this.emit({ type: "permission.decided", payload: { call_id: callId, title, decision: allow ? "allow" : "deny", reason } });
     this.out.push({ kind: "acp.permissionReply", request: input.request, optionId: (skip ?? allow)?.optionId ?? null });

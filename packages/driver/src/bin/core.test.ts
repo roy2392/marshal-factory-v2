@@ -1,4 +1,4 @@
-import { controlIdOf, HARNESS_IDS, type HarnessId, outcomeOf, steerPrompt, TurnId } from "@factory/core";
+import { INITIAL_AZURE_POLICY, controlIdOf, HARNESS_IDS, type HarnessId, outcomeOf, steerPrompt, TurnId } from "@factory/core";
 import { type AgentEvent, parseLine, TEXT_MAX } from "@factory/events";
 import { readAcpFixture } from "@factory/testing";
 import { describe, expect, test } from "bun:test";
@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { DRIVER_PROTOCOL, type TurnInput } from "../protocol";
 import { classify, readLines } from "./acp";
-import { HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
+import { azureProfile, HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
 import { ASK_QUESTION_SKIP, type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, lineDelta, MODEL_RETRIES_MAX, type McpServer } from "./core";
 import { TURN_LIMITS } from "./limits";
 import { fileURLToPath } from "node:url";
@@ -262,6 +262,18 @@ describe("driverStep lifecycle", () => {
     ]);
   });
 
+  test("Azure never takes an escalation option, even when ACP offers allow_always", () => {
+    const h = new Harness();
+    const profile=azureProfile(CLAUDE);
+    expect(profile.modeAfterNew).toBe("default");
+    expect(()=>azureProfile(HARNESS_PROFILES.cursor)).toThrow();
+    h.feed({kind:"boot",input:INPUT,profile,mcp:MCP,now:0});
+    const out=h.feed({kind:"acp.permission",request:"grant",toolCall:{toolCallId:"t9",title:"Bash"},
+      options:[{optionId:"yes",kind:"allow_always"},{optionId:"once",kind:"allow_once"}]});
+    expect(out.at(-1)).toEqual({kind:"acp.permissionReply",request:"grant",optionId:null});
+    expect(h.events.at(-1)).toMatchObject({type:"permission.decided",payload:{decision:"deny"}});
+  });
+
   test("a permission request takes the first allow option and is logged", () => {
     const h = new Harness().prompting();
     const out = h.feed({
@@ -500,14 +512,14 @@ describe("driverStep across harnesses", () => {
   });
 });
 
-const FAKE_AUTH: Record<Exclude<HarnessId, "claude">, TurnInput["auth"]> = {
+const FAKE_AUTH: Record<Exclude<HarnessId, "claude" | "copilot">, TurnInput["auth"]> = {
   codex: { kind: "api_key", value: "sk-proj-not-a-real-key-p4-driver-0000" },
   cursor: { kind: "api_key", value: "key_not-a-real-key-p4-driver-0000" },
   grok: { kind: "api_key", value: "xai-not-a-real-key-p4-driver-0000" },
 };
 
 /** Replays a recording made by scripts/live-harnesses.ts with a fake credential. */
-function replayHarness(harness: Exclude<HarnessId, "claude">, name: string) {
+function replayHarness(harness: Exclude<HarnessId, "claude" | "copilot">, name: string) {
   const records = readAcpFixture(`${FIXTURES}${harness}-${name}.acp.jsonl`);
   const live = readFileSync(`${FIXTURES}${harness}-${name}.events.jsonl`, "utf8").trim().split("\n").map(parseLine).flatMap((l) => (l.kind === "event" ? [l.event] : []));
   const sent = records.filter((r) => r.dir === "out").map((r) => r.frame);
@@ -931,4 +943,52 @@ describe("containment", () => {
     await new Promise((resolve) => input.on("end", resolve));
     expect(lines).toEqual(["short", "ok", "tail"]);
   });
+});
+
+describe("Azure Copilot CLI over ACP", () => {
+  const access = { ...INITIAL_AZURE_POLICY.copilot, enabled: true, edit: false, runTests: false, requestPr: false };
+  const profile = azureProfile(HARNESS_PROFILES.copilot, access);
+  const input: TurnInput = { ...INPUT, harness: "copilot", model: "claude-sonnet-5.5", auth: { kind: "proxy", azure: true, access, token: `sft1.turn.${"A".repeat(43)}`, base_url: "https://gateway.test" } };
+
+  test("restricted profiles omit disabled tools and reject permission escalation", () => {
+    expect(profile.command).toContain("--disable-builtin-mcps");
+    expect(profile.command).toContain("--deny-tool=shell");
+    for (const name of ["--allow-tool=write", "create", "edit"]) expect(profile.command).not.toContain(name);
+    const h = started(profile, input);
+    const reply = h.feed({ kind: "acp.permission", request: "request", toolCall: { toolCallId: "edit" }, options: [{ optionId: "yes", kind: "allow_once" }] });
+    expect(reply.at(-1)).toMatchObject({ kind: "acp.permissionReply", optionId: null });
+    const claude = JSON.stringify(azureProfile(CLAUDE, access).sessionMeta);
+    for (const name of ['"Edit"', '"Write"', 'mcp__factory__request_pr', 'mcp__factory__run_tests']) expect(claude).not.toContain(name);
+  });
+
+  test("a CLI authentication error cannot become a successful turn", () => {
+    const h = started(profile, input);
+    h.feed(chunk("Error: Authentication failed with provider at https://gateway.test"), { kind: "acp.response", request: 2, result: { stopReason: "end_turn" } });
+    expect(h.events.at(-1)).toMatchObject({ type: "driver.finished", payload: { stop: "error" } });
+  });
+
+  test("cancel targets the CLI session and wins over the final response", () => {
+    const h = started(profile, input);
+    const outputs = h.feed({ kind: "control", message: { type: "stop", control_id: "stop-7", reason: "job_stopped" }, now: 0 });
+    expect(outputs).toContainEqual({ kind: "acp.notify", method: "session/cancel", params: { sessionId: "s1" } });
+    h.feed(cancelled(2));
+    expect(h.events.at(-1)).toMatchObject({ type: "driver.finished", payload: { stop: "stopped", stopped_by: "stop-7" } });
+  });
+});
+
+test("Azure Codex requires a matching allowed factory call for each one-time grant", () => {
+  const access = { ...INITIAL_AZURE_POLICY.codex, enabled: true, edit: false };
+  const profile = azureProfile(HARNESS_PROFILES.codex, access);
+  const input: TurnInput = { ...INPUT, harness: "codex", model: "gpt-5.3-codex", auth: { kind: "proxy", azure: true, access, token: `sft1.turn.${"A".repeat(43)}`, base_url: "https://gateway.test" } };
+  expect(profile.env("/c").INITIAL_AGENT_MODE).toBe("read-only");
+  for (const [server, tool, check, expected] of [
+    ["factory", "run_tests", true, "allow_once"], ["factory", "write_file", true, null],
+    ["factory", "request_pr", true, null], ["factory", "shell", true, null],
+    ["other", "report_stage", true, null], ["factory", "report_stage", false, null],
+  ] as const) {
+    const h = started(profile, input);
+    h.feed({ kind: "acp.update", now: 10, update: { sessionUpdate: "tool_call", toolCallId: "id", status: "in_progress", kind: "execute", title: "mcp.factory." + tool, rawInput: { server, tool } } });
+    const reply = h.feed({ kind: "acp.permission", factoryCheck: check, request: "ask", toolCall: { toolCallId: "id" }, options: [{ optionId: "allow_session", kind: "allow_always" }, { optionId: "allow_once", kind: "allow_once" }] });
+    expect(reply.at(-1)).toMatchObject({ kind: "acp.permissionReply", optionId: expected });
+  }
 });

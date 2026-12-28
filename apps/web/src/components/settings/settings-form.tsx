@@ -1,6 +1,6 @@
 "use client";
 
-import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
+import { azureModel, azureModelLabel, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -34,7 +34,7 @@ const savedValues = (settings: WorkspaceSettings): Values => ({
   computeUsdPerHour: String(settings.computeUsdPerHour),
 });
 
-export function SettingsForm({ settings, revision: loadedRevision, connected }: { settings: WorkspaceSettings; revision: number; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
+export function SettingsForm({ azure = null, settings, revision: loadedRevision, connected }: { azure?: readonly HarnessId[] | null; settings: WorkspaceSettings; revision: number; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -67,7 +67,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
     revision.current += 1;
     setDraft({ edits: {}, revision: revision.current });
   };
-  const usable = (id: HarnessId) => turnCredentialSource(id, connected[id] ?? null, null) !== null;
+  const usable = (id: HarnessId) => azure ? azure.includes(id) : id !== "copilot" && turnCredentialSource(id, connected[id] ?? null, null) !== null;
   const status = pending
     ? { text: "Saving…", tone: "text-muted-foreground" }
     : result.kind === "error"
@@ -120,7 +120,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
                 edit({ defaultHarness: next, defaultModel: next === saved.defaultHarness ? saved.defaultModel : "" });
               }}
             >
-              {HARNESS_IDS.map((id) => (
+              {HARNESS_IDS.filter(id => azure || id !== "copilot").map((id) => (
                 <NativeSelectOption key={id} value={id} disabled={!usable(id) && id !== saved.defaultHarness}>
                   {usable(id) ? HARNESSES[id].label : `${HARNESSES[id].label} (not connected)`}
                 </NativeSelectOption>
@@ -130,8 +130,8 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
           </SettingsRow>
           <SettingsRow label="Default model" htmlFor="defaultModel" wide>
             <NativeSelect id="defaultModel" name="defaultModel" className="w-full" value={shown.defaultModel} {...invalid("defaultModel")} onChange={(event) => edit({ defaultModel: event.target.value })}>
-              <NativeSelectOption value="">Harness default</NativeSelectOption>
-              {HARNESSES[shown.defaultHarness].models.map((model) => (
+              <NativeSelectOption value="">{azure ? `${azureModelLabel(shown.defaultHarness)} (gateway default)` : "Harness default"}</NativeSelectOption>
+              {HARNESSES[shown.defaultHarness].models.filter(m => !azure || m.id === azureModel(shown.defaultHarness)).map((model) => (
                 <NativeSelectOption key={model.id} value={model.id}>
                   {model.label}
                 </NativeSelectOption>
@@ -148,7 +148,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
           <SettingsRow
             label="Compute rate (USD an hour)"
             htmlFor="computeUsdPerHour"
-            help="What one sandbox costs per hour awake. Every compute estimate uses it, past jobs included. The default is Render's list price for a 1 CPU / 2 GB sandbox."
+            help="What one sandbox costs per hour awake. Every compute estimate uses it, past jobs included. Enter the hourly rate for your sandbox size."
           >
             {/* Text, not a number input: a number input shows the browser's decimal comma, while every price here reads with a point. */}
             <div className="flex items-center gap-1.5">

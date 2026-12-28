@@ -26,7 +26,8 @@ import { execCommand, parseExecCommand, stopCommand } from "./exec-command";
 import { agentOf } from "./lens";
 import { claimTurn, ownerState, selfOwner } from "./claim";
 import { installFactorySkill } from "./factory-skill";
-import { HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
+import { reapTests } from "./azure-tests";
+import { azureProfile, HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
 import { follow } from "./follow";
 import { LogWriter } from "./log";
 import { Secrets } from "./secrets";
@@ -143,7 +144,7 @@ async function run(paths: TurnPaths): Promise<void> {
   installFactorySkill(root);
   if (claimTurn(paths, selfOwner(new Date())) === "taken") return;
   const input = takeInput(paths);
-  const profile = { ...harnessProfile(input), sessionMeta: SESSION_META[input.harness](root, existsSync) };
+  const profile = input.auth.kind === "proxy" && input.auth.azure ? azureProfile(harnessProfile(input), input.auth.access) : { ...harnessProfile(input), sessionMeta: SESSION_META[input.harness](root, existsSync) };
   await runDriver({
     paths,
     input: { ...input, cwd: workspaceOf(input) },
@@ -226,6 +227,7 @@ async function reap(paths: TurnPaths): Promise<ReapResult> {
   const agent = existsSync(paths.agentPid) ? AgentPid.parse(JSON.parse(readFileSync(paths.agentPid, "utf8"))) : null;
   const owner = ownerState(paths);
   const [stopped, driver] = await Promise.all([agent ? stopAgent(agent, REAP_GRACE_MS) : null, stopGroup(owner.kind === "alive" ? owner.owner.pid : null, REAP_GRACE_MS)]);
+  reapTests(paths.dir);
   spendQuietly(paths);
   return { agent: stopped?.group ?? "absent", driver, strays: stopped?.strays ?? 0 };
 }

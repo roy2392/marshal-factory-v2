@@ -20,7 +20,7 @@ const renderKey = process.env.RENDER_API_KEY;
 if (!renderKey) throw new Error("usage: RENDER_API_KEY=… bun live-harnesses.ts [--snapshot snp-…] [--runs 3] [--record-fixtures]");
 const RUNS = Number(args.runs);
 
-type Harness = Exclude<HarnessId, "claude">;
+type Harness = Exclude<HarnessId, "claude" | "copilot">;
 type Case = { harness: Harness; name: string; auth: TurnInputFields["auth"]; model: string | null };
 const CASES: Case[] = [
   { harness: "codex", name: "fake-key", auth: { kind: "api_key", value: "sk-proj-not-a-real-key-p4-driver-0000" }, model: "gpt-6.2-astra" },

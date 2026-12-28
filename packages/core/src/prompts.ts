@@ -25,8 +25,8 @@ const OPENERS: { readonly [K in TurnKind]: string } = {
   changes: "A reviewer asked for changes:",
 };
 
-export function turnPrompt(kind: TurnKind, task: string): string {
-  return `${PREAMBLE}\n\n${OPENERS[kind]}\n${task}`;
+export function turnPrompt(kind: TurnKind, task: string, instructions = PREAMBLE): string {
+  return `${instructions}\n\n${OPENERS[kind]}\n${task}`;
 }
 
 export const ORIGIN_TASK_MAX = 4_000;

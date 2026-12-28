@@ -613,7 +613,7 @@ export const llmCalls = pgTable(
   {
     id: text("id").primaryKey(),
     turnId: text("turn_id").$type<TurnId>().notNull(),
-    endpoint: text("endpoint").$type<"messages" | "count_tokens">().notNull(),
+    endpoint: text("endpoint").$type<"messages" | "count_tokens" | "responses">().notNull(),
     model: text("model").notNull(),
     costNanoUsd: bigint("cost_nano_usd", { mode: "number" }).notNull(),
     usage: jsonb("usage"),
@@ -723,3 +723,72 @@ export const retentionCursor = pgTable(
   },
   (t) => [check("retention_cursor_one_row", sql`${t.id} = 'retention'`)],
 );
+
+// Delivery metadata is operational state, independent of the replayable event projections.
+export const azureRuns = pgTable("azure_runs", {
+  id: uuid("id").primaryKey(),
+  task: text("task").notNull(),
+  args: jsonb("args").notNull(),
+  dedupe: text("dedupe").notNull().unique(),
+  state: text("state").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  lease: uuid("lease"),
+  review: jsonb("review"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  available: timestamp("available", { withTimezone: true }).notNull().defaultNow(),
+  publishAt: timestamp("publish_at", { withTimezone: true }).notNull().defaultNow(),
+  created: timestamp("created", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("azure_publish").on(t.publishAt).where(sql`${t.state} in ('pending','running')`),
+  check("azure_run_state", sql`${t.state} in ('pending','running','failed','succeeded','canceled')`),
+]);
+
+export const azureTurns = pgTable("azure_turns", {
+  turn: text("turn").primaryKey(),
+  fingerprint: text("fingerprint").notNull().unique(),
+  created: timestamp("created", {withTimezone:true}).notNull().defaultNow(),
+});
+
+export const azureSandboxes = pgTable("azure_sandboxes", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  remote: text("remote").notNull().unique(),
+  created: timestamp("created", {withTimezone:true}).notNull().defaultNow(),
+  ended: timestamp("ended", {withTimezone:true}),
+}, t => [index("azure_sandbox_name").on(t.name)]);
+
+// Append-only workspace policy revisions. The gateway reads only the active row via its restricted view.
+export const azurePolicies = pgTable("azure_policies", {
+  revision: integer("revision").primaryKey(),
+  policy: jsonb("policy").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const agentCatalogs = pgTable("agent_catalogs", {
+  revision: integer("revision").primaryKey(),
+  catalog: jsonb("catalog").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const agentPlans = pgTable("agent_plans", {
+  job: text("job").primaryKey(),
+  revision: integer("revision").notNull(),
+  plan: jsonb("plan").notNull(),
+});
+export const agentSteps = pgTable("agent_steps", {
+  mcpStartedAt: timestamp("mcp_started_at", { withTimezone:true }),
+  mcpCompletedAt: timestamp("mcp_completed_at", { withTimezone:true }),
+  turn: text("turn").primaryKey(),
+  job: text("job").notNull(),
+  position: integer("position").notNull(),
+  agent: text("agent").notNull(),
+  harness: text("harness").notNull(),
+}, t => [index("agent_steps_job").on(t.job)]);
+
+export const agentArchive = pgTable("agent_archive", {
+  turn: text("turn").notNull(), month: text("month").notNull(), agent: text("agent"),
+  repo: text("repo").notNull(), harness: text("harness").notNull(),
+  calls: integer("calls").notNull(), nano: bigint("nano",{mode:"bigint"}).notNull(),
+}, t => [primaryKey({ columns:[t.month,t.turn] })]);

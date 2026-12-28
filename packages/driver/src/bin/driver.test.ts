@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { AgentPid, CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, fingerprintOf, SCREENSHOTS_ENV, StartResult, StoredTurnInput, TurnInput, type TurnPaths } from "../protocol";
+import { AgentPid, CHECKOUT_ENV, TEST_ENV, REPORT_SOCKET_ENV, type ReportReply, fingerprintOf, SCREENSHOTS_ENV, StartResult, StoredTurnInput, TurnInput, type TurnPaths } from "../protocol";
 import { alive, CLAIMER, type DriverRoot, driverRoot, ENV_AGENT, FIXTURE_LLM_TOKEN, HOSTILE_AGENT, LEAKY_AGENT, runDriverCommand, STUBBORN_AGENT } from "./fixtures/root";
 import { TURN_LIMITS } from "./limits";
 import { LogWriter } from "./log";
@@ -318,6 +318,17 @@ describe("the report socket and report-mcp", () => {
     child.kill();
     return replies.sort((a, b) => Number(a.id) - Number(b.id));
   }
+
+  test("Azure advertises focused tests but an environment flag alone cannot enable execution", async () => {
+    const [list, denied, invalid] = await mcp(turnPaths.socket, [
+      { id: 1, method: "tools/list" },
+      { id: 2, method: "tools/call", params: { name: "run_tests", arguments: { path: "x.test.ts" } } },
+      { id: 3, method: "tools/call", params: { name: "run_tests", arguments: { path: "../x.test.ts" } } },
+    ], { [TEST_ENV]: "1" });
+    expect(JSON.stringify(list?.result)).toContain('"name":"run_tests"');
+    expect(denied?.result).toMatchObject({ isError: true });
+    expect(invalid?.result).toMatchObject({ isError: true });
+  });
 
   test("report-mcp lists both tools with flat object schemas and turns a call into 'Recorded as event N.'", async () => {
     const assessment = { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true }, screenshots: [{ file: "old.png", caption: "in the assessment" }] };

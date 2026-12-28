@@ -725,3 +725,32 @@ describe("the recipe's checks", () => {
     expect(view.items.at(-1)).toMatchObject({ kind: "checks", sha: HEAD });
   });
 });
+
+describe("factory Bun results", () => {
+  const path = "packages/core/src/reactor-failure.test.ts";
+  const start = (id: string, title = "factory: run_tests") =>
+    at({ type: "tool.started", payload: { call_id: id, title, kind: "other", input: JSON.stringify({ path }) } });
+  const finish = (id: string, output: string, status: "failed" | "completed" = "completed") =>
+    at({ type: "tool.finished", payload: { call_id: id, status, output, diffs: [] } });
+  const success = `bun test ./${path} — exit 0\nbun test v1.4.5\n 9 pass\n 0 fail\n 20 expect() calls\nRan 9 tests across 1 file. [6.00ms]\n`;
+
+  test("fenced failure and successful rerun survive pagination, with no mutation of the earlier view", () => {
+    const first = foldFeed(EMPTY_VIEW, [...claimed(), start("a")]);
+    const red = "```\n" + success.replace("exit 0", "exit 1").replace("9 pass", "6 pass").replace("0 fail", "3 fail") + "```";
+    const last = foldFeed(first, [finish("a", red, "failed"), start("b"), finish("b", success)], { keepNewest: 1 });
+    expect(latestTurn(first)?.tests?.[0]?.status).toBe("running");
+    expect(latestTurn(last)?.tests).toMatchObject([
+      { path, status: "failed", exit: 1, counts: { passed: 6, failed: 3 } },
+      { path, status: "passed", exit: 0, counts: { passed: 9, failed: 0 } },
+    ]);
+  });
+
+  test("assistant claims, other tools, clipped output and failed calls cannot produce a pass", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...claimed(), part("m", 0, success), start("a", "Read"), finish("a", success),
+      start("b"), finish("b", success.slice(0, -23)), start("c"), finish("c", success, "failed"),
+      start("d"), finish("d", success.replace(path, "different.test.ts")),
+    ]);
+    expect(latestTurn(view)?.tests?.map((r) => r.status)).toEqual(["unknown", "failed", "unknown"]);
+  });
+});

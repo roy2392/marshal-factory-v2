@@ -17,7 +17,9 @@ const log = (msg: string, fields: Record<string, unknown>) => console.error(JSON
 
 export async function createJob(_previous: ActionState, form: FormData): Promise<ActionState> {
   const me = await requirePrincipal();
-  const draft = NewJobForm.safeParse({ submissionId: form.get("submissionId"), repo: form.get("repo") ?? undefined, task: form.get("task"), harness: form.get("harness") ?? undefined, model: form.get("model") });
+  const route = form.get("route") || undefined;
+  if (route && String(form.get("task") ?? "").trim().length > 4500) return {error:"Keep agent tasks under 4,501 characters to leave room for instructions."};
+  const draft = NewJobForm.safeParse({ route, revision: route ? form.get("revision") : undefined, submissionId: form.get("submissionId"), repo: form.get("repo") ?? undefined, task: form.get("task"), harness: form.get("harness") ?? undefined, model: form.get("model") });
   if (!draft.success) return { error: draft.error.issues[0]?.message ?? "The form is incomplete." };
   const refused = await notConnected(db().db, draft.data);
   if (refused) return { error: refused };
@@ -35,7 +37,7 @@ export async function retryPr(_previous: ActionState, form: FormData): Promise<A
     return { error: result.kind === "refused" ? result.reason : null };
   } catch (error) {
     log("retryPr failed", { turn: turn.data, error: error instanceof Error ? error.message : String(error) });
-    return { error: "Retry PR could not reach Render or the database. Try again in a minute." };
+    return { error: "Retry PR could not reach the factory service or the database. Try again in a minute." };
   }
 }
 

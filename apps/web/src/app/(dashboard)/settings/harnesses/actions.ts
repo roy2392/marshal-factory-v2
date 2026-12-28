@@ -11,6 +11,7 @@ import { CONNECT_PATH, type KeyFormState } from "./result";
 
 export async function saveApiKey(_previous: KeyFormState, form: FormData): Promise<KeyFormState> {
   const owner = await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") redirect(CONNECT_PATH);
   const provider = form.get("provider");
   if (!isProviderId(provider)) return { error: "Unknown provider." };
   const key = checkApiKey(provider, String(form.get("apiKey") ?? ""));
@@ -21,6 +22,7 @@ export async function saveApiKey(_previous: KeyFormState, form: FormData): Promi
 
 export async function saveSetupToken(_previous: KeyFormState, form: FormData): Promise<KeyFormState> {
   const owner = await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") redirect(CONNECT_PATH);
   const provider = form.get("provider");
   if (!isProviderId(provider) || HARNESSES[provider].signIn !== "setup_token") return { error: "Unknown provider." };
   const token = checkSetupToken(String(form.get("token") ?? ""));
@@ -31,6 +33,7 @@ export async function saveSetupToken(_previous: KeyFormState, form: FormData): P
 
 export async function disconnect(form: FormData): Promise<void> {
   await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") redirect(CONNECT_PATH);
   const provider = form.get("provider");
   if (!isProviderId(provider)) redirect(CONNECT_PATH);
   const deleted = await deleteConnection(db().db, provider);
@@ -39,6 +42,7 @@ export async function disconnect(form: FormData): Promise<void> {
 
 export async function startLogin(form: FormData): Promise<void> {
   const owner = await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") redirect(CONNECT_PATH);
   const provider = form.get("provider");
   if (!isLoginProviderId(provider)) redirect(CONNECT_PATH);
   const { login, created } = await openLogin(db().db, provider, randomUUID(), new Date());
@@ -47,13 +51,14 @@ export async function startLogin(form: FormData): Promise<void> {
     await (await tasks()).start("connectLogin", [{ login: login.id, provider, actor: actorOf(owner.id) }], connectLoginKey(login.id));
   } catch (error) {
     console.error(JSON.stringify({ level: "warn", component: "web", msg: "connectLogin did not start", provider, error: String(error) }));
-    await endLogin(db().db, login.id, "failed", "Render could not start the sign-in sandbox. Try again.");
+    await endLogin(db().db, login.id, "failed", process.env.FACTORY_PLATFORM === "azure" ? "Sign-in sandboxes are unavailable on Azure ACA." : "Render could not start the sign-in sandbox. Try again.");
   }
   redirect(CONNECT_PATH);
 }
 
 export async function cancelSignIn(form: FormData): Promise<void> {
   await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") redirect(CONNECT_PATH);
   const login = z.uuid().safeParse(form.get("login"));
   if (login.success) await cancelLogin(db().db, login.data);
   redirect(CONNECT_PATH);

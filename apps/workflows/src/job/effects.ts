@@ -51,6 +51,9 @@ async function mergePr(ctx: EffectContext, e: EffectOf<"merge_pr">): Promise<Eff
   if (pull.state === "merged") return mergedByFactory(pull, e) ? { kind: "merged", mergeSha: pull.mergedSha ?? "", method: e.method } : { kind: "head_moved" };
   if (pull.state !== "open" || pull.headSha !== e.headSha) return { kind: "head_moved" };
   if (p.intents.stop) return { kind: "refused", reasons: [STOPPED_MERGE] };
+  if (deps.requireHumanReview && (e.via !== "owner" || !p.approvals.some(a => a.requestId === e.approval && a.headSha === e.headSha))) {
+    return {kind:"refused", reasons:["Azure requires owner approval for this exact PR head."]};
+  }
   const gate = mergeGate(ctx.gate, e.via);
   if (gate.length > 0) return { kind: "refused", reasons: gate };
   const checks = ctx.gate.pr.checks.kind === "read" && ctx.gate.pr.checks.value.kind === "success" ? ctx.gate.pr.checks.value.names : [];
@@ -80,6 +83,7 @@ async function revertPr(ctx: EffectContext, e: EffectOf<"revert_pr">): Promise<E
   const repo = p.job.repo;
   const bot = p.pr?.observed?.author;
   if (!bot?.endsWith("[bot]")) return { kind: "refused", reasons: ["The factory has not observed its own PR's author, so it cannot tell its revert PR from another."] };
+  if (deps.requireHumanReview) return { kind: "refused", reasons: ["Azure requires a human to prepare and review a revert."] };
   const marker = revertMarker(e.mergeId, e.retry);
   const found = await reader.findRevert(repo, e.number, marker, { author: bot });
   if (found) {
@@ -101,6 +105,7 @@ const sleepTimeout = () => Object.assign(new Error("GitHub had not computed the 
 async function mergeRevert(ctx: EffectContext, e: EffectOf<"merge_revert">): Promise<EffectResultOf<"merge_revert">> {
   const { reader, p, deps } = ctx;
   const repo = p.job.repo;
+  if (deps.requireHumanReview) return {kind:"refused",reasons:["Azure requires a human to merge a revert in GitHub."]};
   let pull = await reader.pull(repo, e.revertNumber);
   if (pull.state === "merged" && pull.mergedSha) return { kind: "merged", mergeSha: pull.mergedSha, method: e.method };
   for (let read = 1; pull.state === "open" && pull.mergeable === "unknown" && read < MERGE_REVERT_POLL.reads; read++) {

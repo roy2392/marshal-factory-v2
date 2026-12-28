@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { ComputeRateProvider } from "@/components/compute-rate";
+import { PlatformProvider } from "@/components/platform";
 import { MeProvider } from "@/components/me";
 import { AppShell, type SetupProgress } from "@/components/shell/app-shell";
 import { SIDEBAR_COOKIE } from "@/components/shell/nav";
@@ -27,16 +28,18 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const setup = can(me.role, "change_settings") ? await setupProgress() : null;
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
   return (
-    <ComputeRateProvider usdPerHour={settings.computeUsdPerHour}>
-      <BoardProvider initial={cards} readAt={readAt.getTime()}>
-        <AppShell role={me.role} login={me.login} setup={setup} defaultCollapsed={collapsed}>
-          <MeProvider me={{ actor: me.actor, role: me.role }}>
-            <ActorNamesProvider names={{ ...drivers, [me.actor]: me.login }}>
-              <ToastProvider>{children}</ToastProvider>
-            </ActorNamesProvider>
-          </MeProvider>
-        </AppShell>
-      </BoardProvider>
-    </ComputeRateProvider>
+    <PlatformProvider azure={process.env.FACTORY_PLATFORM === "azure"}>
+      <ComputeRateProvider usdPerHour={settings.computeUsdPerHour}>
+        <BoardProvider initial={cards} readAt={readAt.getTime()}>
+          <AppShell role={me.role} login={me.login} setup={setup} defaultCollapsed={collapsed}>
+            <MeProvider me={{ actor: me.actor, role: me.role }}>
+              <ActorNamesProvider names={{ ...drivers, [me.actor]: me.login }}>
+                <ToastProvider>{children}</ToastProvider>
+              </ActorNamesProvider>
+            </MeProvider>
+          </AppShell>
+        </BoardProvider>
+      </ComputeRateProvider>
+    </PlatformProvider>
   );
 }

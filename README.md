@@ -21,6 +21,8 @@ When the work is done, the factory pushes the branch and opens a pull request. I
 
 <p align="center"><img src="docs/images/live-run.gif" alt="A job running live: the plan fills in, tool calls stream in, the cost ticks up" width="900"></p>
 
+The [Azure integration](docs/azure.md) adds private LiteLLM, isolated sandboxes, PostgreSQL, Service Bus and owner review. It is opt-in and still requires cloud acceptance testing.
+
 ## The whole factory
 
 Everything runs on [Render](https://render.com). One Blueprint (`render.yaml`) creates all of it in your own Render account. Follow the numbers for one ticket's path to a merged pull request.

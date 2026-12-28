@@ -47,7 +47,9 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
       </div>
       <p className="text-xs text-faint-foreground">Only the owner and invited members can sign in.</p>
       {urls ? <OAuthAppUrls {...urls} /> : null}
-      <RenderCredit className="self-start text-xs text-faint-foreground">Powered by Render</RenderCredit>
+      {process.env.FACTORY_PLATFORM === "azure" ? (
+        <span className="text-xs text-muted-foreground">Azure ACA · GitHub Copilot</span>
+      ) : <RenderCredit className="self-start text-xs text-faint-foreground">Powered by Render</RenderCredit>}
     </StandalonePage>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
+import { useAzure } from "@/components/platform";
+import { azureModel, azureModelLabel, AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -110,6 +111,7 @@ export function RepoPolicyForm({
    */
   const [loaded, setLoaded] = useState(() => ({ policy, revision, start: policyValues(policy), fresh: 0 }));
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
+  const azure = useAzure();
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
   const [shown, setShown] = useState(() => policyValues(policy));
   /** Set by Reload after a stale refusal: the next newer revision is taken with the edits kept over it. */
@@ -208,7 +210,7 @@ export function RepoPolicyForm({
           {harness === "" ? null : <HarnessLogo harness={harness} className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2" />}
           <NativeSelect id={`${id}-harness`} name="defaultHarness" className={cn("w-full", harness !== "" && "[&_select]:pl-8")} value={harness} {...invalid("defaultHarness")} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
             <NativeSelectOption value="">Workspace default</NativeSelectOption>
-            {HARNESS_IDS.map((harnessId) => {
+            {HARNESS_IDS.filter(id => azure || id !== "copilot").map((harnessId) => {
               const usable = connected.includes(harnessId);
               return (
                 <NativeSelectOption key={harnessId} value={harnessId} disabled={!usable && harnessId !== loaded.policy.defaultHarness && harnessId !== loaded.start.defaultHarness}>
@@ -230,13 +232,13 @@ export function RepoPolicyForm({
             <NativeSelectOption value="">Harness default</NativeSelectOption>
             {harness === ""
               ? null
-              : HARNESSES[harness].models.map((model) => (
+              : HARNESSES[harness].models.filter(m => !azure || m.id === azureModel(harness)).map((model) => (
                   <NativeSelectOption key={model.id} value={model.id}>
                     {model.label}
                   </NativeSelectOption>
                 ))}
           </NativeSelect>
-          <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : "Harness default lets the harness pick."}</FieldDescription>
+          <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : azure ? `The gateway default is ${azureModelLabel(harness)}.` : "Harness default lets the harness pick."}</FieldDescription>
           {fieldError("defaultModel")}
         </Field>
         <Field inert={pending} className="flex-row gap-3 sm:col-span-2">

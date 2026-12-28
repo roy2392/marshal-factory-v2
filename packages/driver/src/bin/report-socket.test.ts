@@ -81,3 +81,50 @@ test("close returns promptly while refused connections are held open by a client
   for (const r of refused) expect(await r.closed).toBeLessThan(1_000);
   expect(refused.map((r) => r.received())).toEqual(refused.map(() => `${JSON.stringify({ ok: false, error: "more than 1 reports are open at once" })}\n`));
 });
+
+test("only an enabled driver dispatches a single relative test path, never a command or a report", async () => {
+  const path = `${dir}/${n++}.sock`;
+  const calls: string[] = [];
+  const server = await serveReports(path, () => { throw new Error("unexpected event"); }, undefined, async (file) => {
+    calls.push(file);
+    return { ok: true, output: "1 pass" };
+  });
+  async function request(socketPath: string, file: string, extra = {}) {
+    const client = await connect(socketPath);
+    client.socket.write(JSON.stringify({ tool: "run_tests", args: { path: file, ...extra } }) + "\n");
+    await client.closed;
+    return JSON.parse(client.received());
+  }
+  const valid = "packages/core/src/reactor-failure.test.ts";
+  try {
+    for (const invalid of ["../x.test.ts", "x/../a.test.ts", "/x.test.ts", "-a.test.ts", "a;sh.test.js", "x.ts", "x.test.ts\n", "a".repeat(222) + ".test.ts"]) {
+      expect(await request(path, invalid)).toMatchObject({ ok: false });
+    }
+    expect(await request(path, valid, { command: "sh" })).toMatchObject({ ok: false });
+    expect(await request(path, valid)).toEqual({ ok: true, output: "1 pass" });
+    expect(calls).toEqual([valid]);
+  } finally {
+    await server.close();
+  }
+  const disabled = await serve({ readMs: 1000, maxBytes: 1024 });
+  try {
+    expect(await request(disabled.path, valid)).toMatchObject({ ok: false });
+  } finally {
+    await disabled.server.close();
+  }
+});
+
+test("only an empty argument object can reach the approved external tool",async()=>{
+ const path=dir+"/ext.sock";
+ let calls=0;
+ const server=await serveReports(path,()=>{throw Error("unexpected")},undefined,undefined,async()=>{calls++;return {ok:true,output:"remote"};});
+ try{
+   for(const args of [{url:"https://example.org"},{}]){
+     const c=await connect(path);
+     c.socket.write(JSON.stringify({tool:"external_mcp",args})+"\n");
+     await c.closed;
+     expect(JSON.parse(c.received()).ok).toBe(!("url" in args));
+   }
+   expect(calls).toBe(1);
+ }finally{await server.close();}
+});

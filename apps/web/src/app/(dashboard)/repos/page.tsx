@@ -1,4 +1,5 @@
-import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
+import { loadAzurePolicy } from "@factory/db";
+import { azureAllowed, AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
 import { listConnections, newestOnboardingJobs, listRepoPolicies, listRepoRecipes, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
@@ -46,7 +47,8 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
     listConnections(db().db),
   ]);
   const methods = Object.fromEntries(connections.map((row) => [row.provider, row.method]));
-  const connected = HARNESS_IDS.filter((id) => turnCredentialSource(id, methods[id] ?? null, null) !== null);
+  const routes = process.env.FACTORY_PLATFORM === "azure" ? (await loadAzurePolicy(db().db)).policy : null;
+  const connected = HARNESS_IDS.filter((id) => routes ? azureAllowed(routes,id,null) : turnCredentialSource(id, methods[id] ?? null, null) !== null);
   const actedOn = listOf(repo);
   // A notice about one registered repository shows in its card, where the owner clicked; any other at the top.
   const inCard = notice !== null && registered.some((row) => actedOn.includes(row.fullName));
@@ -437,6 +439,9 @@ const ON_BASE = "Jobs start from the base snapshot.";
  * only makes setup faster.
  */
 function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName; hasRecipe: boolean; invalid: boolean; overview: WarmSnapshotOverview | null }) {
+  if (process.env.FACTORY_PLATFORM === "azure") {
+    return <p className="text-muted-foreground text-sm">Each attempt starts in a separate Azure ACA sandbox from the private disk image.</p>;
+  }
   const newest = overview?.newest ?? null;
   const ready = overview?.ready ?? null;
   const stale = overview?.stale ?? null;

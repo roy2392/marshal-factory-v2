@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, screenshotDir, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
+import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, TEST_ENV, screenshotDir, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
+import { azureTests } from "./azure-tests";
 import { AcpConnection } from "./acp";
 import type { AuthOf, HarnessProfile } from "./harness";
 import { type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, type ReportConnectionId } from "./core";
@@ -50,12 +51,28 @@ export async function runDriver(run: DriverRun): Promise<void> {
   let nextReply = 0;
 
   process.chdir(paths.dir);
+  const access = input.auth.kind === "proxy" && input.auth.azure ? input.auth.access : undefined;
+  const tests = input.auth.kind === "proxy" && input.auth.azure && (access?.runTests ?? true) && user && process.getuid?.() === 0
+    ? azureTests(input.cwd, paths.dir, user)
+    : null;
+  const external = async () => {
+    const auth = input.auth;
+    if (auth.kind !== "proxy" || !auth.azure || !access?.external) throw Error("No grant");
+    const response = await fetch(new URL("/mcp/tool",auth.base_url), {
+      method:"POST", redirect:"error", headers:{authorization:"Bearer "+auth.token}, signal:AbortSignal.timeout(24000)
+    });
+    if(!response.ok) throw Error("Remote rejected");
+    const output = await response.text();
+    if (!output || output.length > 6000) throw Error("Invalid remote result");
+    return {ok:true,output};
+  };
   const reports = await serveReports(basename(paths.socket), (request, reply) => {
+    if (request.tool === "request_pr" && access?.requestPr === false) return reply({ ok: false, error: "PR proposals are disabled." });
     const replyTo = nextReply++;
     replies.set(replyTo, reply);
     record("report", request);
     dispatch({ kind: "report", request, replyTo });
-  });
+  }, undefined, tests?.run, access?.external ? external : undefined);
   chmodSync(paths.socket, user ? 0o660 : 0o600);
   if (user) chownSync(paths.socket, 0, user.gid);
 
@@ -96,7 +113,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
         case "notification":
           return dispatch({ kind: "acp.notification", method: message.method, params: message.params });
         case "permission":
-          return dispatch({ kind: "acp.permission", request: message.id, toolCall: message.toolCall, options: message.options });
+          return dispatch({ kind: "acp.permission", ...(message.factoryCheck ? { factoryCheck: true } : {}), request: message.id, toolCall: message.toolCall, options: message.options });
       }
     },
     record,
@@ -165,13 +182,14 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.external ? [{name:"FACTORY_EXTERNAL",value:access.external}] : []), ...(access?.reference ? [{ name: "FACTORY_REFERENCE", value: access.reference }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);
   clearInterval(watchdog);
   clearInterval(poller);
   for (const reply of replies.values()) reply({ ok: false, error: "The turn has ended." });
+  await tests?.close();
   await reports.close();
   await sweepAgent();
   log.event(last, new Date());

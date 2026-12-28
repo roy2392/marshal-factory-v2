@@ -1,3 +1,4 @@
+import { AzureHarnesses } from "./azure";
 import { HARNESSES, isLiveLogin, isLoginProviderId, PROVIDER_IDS } from "@factory/core";
 import { latestLogins, listConnections } from "@factory/db";
 import { ProviderCard } from "@/components/connect/harness-card";
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HarnessesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; provider?: string | string[] }> }) {
   await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") return <AzureHarnesses result={(await searchParams).result} />;
   const { result, provider } = await searchParams;
   const notice = noticeOf(result, provider);
   const [connectionRows, loginRows] = await Promise.all([listConnections(db().db), latestLogins(db().db)]);

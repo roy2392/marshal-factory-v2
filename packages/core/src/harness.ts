@@ -1,4 +1,4 @@
-export const HARNESS_IDS = ["claude", "codex", "cursor", "grok"] as const;
+export const HARNESS_IDS = ["claude", "codex", "cursor", "grok", "copilot"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 export type ConnectionMethod = "api_key" | "subscription";
 
@@ -53,6 +53,7 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
       model("gpt-5.6-terra", "GPT-5.6 Terra"),
       model("gpt-5.6-luna", "GPT-5.6 Luna"),
       model("gpt-5.5", "GPT-5.5"),
+      model("gpt-5.3-codex", "GPT-5.3-Codex"),
     ],
     egress: { proxy: [], api_key: ["api.openai.com", "chatgpt.com"], subscription: ["chatgpt.com", "auth.openai.com"] },
     loginEgress: ["auth.openai.com"],
@@ -76,6 +77,11 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
     models: [model("grok-4.6", "Grok 4.6"), model("grok-4.5", "Grok 4.5")],
     egress: { proxy: [], api_key: ["api.x.ai"], subscription: ["cli-chat-proxy.grok.com", "auth.x.ai"] },
     loginEgress: ["auth.x.ai"],
+  },
+  copilot: {
+    id: "copilot", label: "GitHub Copilot CLI", methods: [], signIn: null, serverKey: false,
+    models: [model("claude-sonnet-5-5", "Sonnet 5.5")],
+    egress: { proxy: [], api_key: [], subscription: [] }, loginEgress: [],
   },
 };
 

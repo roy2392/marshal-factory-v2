@@ -36,6 +36,7 @@ export function parseOverrides(labels: readonly string[]): Overrides {
   const offering = harnessesOffering(model);
   if (offering.length === 0) return { kind: "refused", note: `model:${model} is not a model any harness offers.` };
   if (agent !== null && !offering.includes(agent)) return { kind: "refused", note: `${HARNESSES[agent].label} does not offer model:${model}.` };
+  if (agent === null && model === "claude-sonnet-5-5") return { kind: "ok", harness: { harness: "claude", model }, repo };
   if (agent === null && offering.length > 1) return { kind: "refused", note: `model:${model} is offered by more than one harness. Add an agent: label.` };
   return { kind: "ok", harness: { harness: agent ?? offering[0]!, model }, repo };
 }

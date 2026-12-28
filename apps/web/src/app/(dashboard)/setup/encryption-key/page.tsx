@@ -17,6 +17,7 @@ const link = "underline underline-offset-4 hover:text-foreground";
 /** Says where the key lives and records the owner's word that they saved it. It never reads or shows the key. */
 export default async function EncryptionKeySetup() {
   await requireCan("change_settings");
+  const azure = process.env.FACTORY_PLATFORM === "azure";
   const confirmedAt = await keyBackupConfirmedAt(db().db);
   return (
     <Page
@@ -31,17 +32,20 @@ export default async function EncryptionKeySetup() {
     >
       <h1 className="sr-only">Back up the encryption key</h1>
       <p className="text-pretty text-muted-foreground text-sm">
-        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the Slack and Linear connections with one key. Render generated it on the first deploy and keeps the only copy.
+        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the Slack and Linear connections with one key. {azure ? "Azure Key Vault stores this key." : "Render generated it on the first deploy and keeps the only copy."}
       </p>
       <ConnectionCard
         data-key-backup-card
         header={
-          <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">FACTORY_ENCRYPTION_KEY</span>} mark="Key" tone={confirmedAt ? "on" : "partial"} status={confirmedAt ? <>Saved outside Render, confirmed <LocalTime iso={confirmedAt.toISOString()} /></> : "Only Render holds it"}>
+          <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">FACTORY_ENCRYPTION_KEY</span>} mark="Key" tone={confirmedAt ? "on" : "partial"} status={confirmedAt ? <>Backup confirmed <LocalTime iso={confirmedAt.toISOString()} /></> : azure ? "Backup unconfirmed" : "Only Render holds it"}>
             {confirmedAt ? null : <ConfirmKeyBackup />}
           </ConnectionHeader>
         }
         footer="The factory never shows the key. This page only records that you saved it."
       >
+        {azure ? (
+          <p className="text-pretty text-sm">Confirm that your Azure Key Vault administrator has backed up the encryption key and verified recovery. Losing this key would make sealed credentials unreadable.</p>
+        ) : <>
         <ol className="flex list-decimal flex-col gap-1.5 ps-5 text-sm">
           <li>
             In the Render Dashboard, open{" "}
@@ -58,6 +62,7 @@ export default async function EncryptionKeySetup() {
         <p className="text-pretty text-sm">
           Why it matters: if the group is deleted or the value is lost, nothing sealed can be opened again. You would reconnect every harness, recreate the GitHub App and enter every repository secret again.
         </p>
+        </>}
       </ConnectionCard>
     </Page>
   );
