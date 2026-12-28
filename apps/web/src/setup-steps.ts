@@ -12,7 +12,7 @@ export async function setupSteps(): Promise<SetupStep[]> {
       case "backup_key":
         return { ...step, detail: step.state === "done" ? "Backup confirmed." : "Verify the Azure Key Vault recovery plan for sealed credentials." };
       case "provider":
-        return { ...step, title: "GitHub Copilot via LiteLLM", action: "View harnesses", detail: "Azure ACA · Sonnet 5.5" };
+        return { ...step, title: "GitHub Copilot via LiteLLM", action: "View harnesses", detail: "Azure ACA · private model gateway" };
       case "base_snapshot":
         return { ...step, title: "Prepare the Azure ACA sandbox image", detail: step.state === "done" ? "Private disk image registered." : "Check the private disk image and worker configuration." };
       default:

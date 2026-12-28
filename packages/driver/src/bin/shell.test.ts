@@ -1,9 +1,9 @@
-import { HARNESS_IDS, TurnId } from "@factory/core";
+import { azureHarness, INITIAL_AZURE_POLICY, HARNESS_IDS, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { AUTH_KINDS, DRIVER_PROTOCOL, type TurnInput } from "../protocol";
-import { HARNESS_PROFILES } from "./harness";
+import { azureProfile, HARNESS_PROFILES } from "./harness";
 import { agentEnv, writeCredentials } from "./shell";
 
 const turn = TurnId.parse("turn_shell");
@@ -74,7 +74,10 @@ describe("the credential table", () => {
   test("every credential kind a harness accepts sets its env or lands as a login file, and no kind is handled that it refuses", () => {
     for (const harness of HARNESS_IDS) {
       const { env, loginFile } = HARNESS_PROFILES[harness].credentials;
-      const handled = [...Object.keys(env), ...(loginFile === null ? [] : ["file"])].sort();
+      const extra = azureHarness(harness)
+        ? azureProfile(HARNESS_PROFILES[harness], { ...INITIAL_AZURE_POLICY[harness], enabled: true }).credentials.env
+        : {};
+      const handled = [...Object.keys({ ...env, ...extra }), ...(loginFile === null ? [] : ["file"])].sort();
       expect(handled, harness).toEqual([...AUTH_KINDS[harness]].sort());
     }
   });

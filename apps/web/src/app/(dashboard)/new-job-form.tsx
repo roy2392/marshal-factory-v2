@@ -2,7 +2,7 @@
 
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { AZURE_MODEL, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
+import { azureModel, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
 import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, PlusIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
@@ -61,7 +61,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
     const chosen = repos.find((option) => option.fullName === fullName)?.preset ?? workspace;
-    if (azure) return { harness: chosen.harness, model: AZURE_MODEL };
+    if (azure) return { harness: chosen.harness, model: azureModel(chosen.harness) };
     if (usable(chosen.harness, connected)) return chosen;
     return { harness: HARNESS_IDS.find((id) => usable(id, connected)) ?? chosen.harness, model: null };
   };
@@ -282,7 +282,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                         {ready ? null : <span className="font-normal">· not connected</span>}
                       </SelectGroupLabel>
                       {ready
-                        ? modelOptions(id).filter(option => !azure || option.value === AZURE_MODEL).map((option) => (
+                        ? modelOptions(id).filter(option => !azure || option.value === azureModel(id)).map((option) => (
                             <SelectItem key={option.value} value={choiceOf(id, option.value)}>
                               {option.label}
                             </SelectItem>

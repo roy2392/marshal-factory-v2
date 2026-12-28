@@ -140,3 +140,52 @@ class MultiHarness(unittest.TestCase):
                 limits(dict(policy, copilot={**access, field: False}), "copilot", {"tools": [{"name": tool}]}, 500)
         with self.assertRaises(Denied):
             limits(None, "copilot", {}, 500)
+
+
+class Codex(unittest.TestCase):
+    def request(self):
+        from gateway import CODEX_MODEL
+        return dict(
+            model=CODEX_MODEL, stream=True, tool_choice="auto", store=False,
+            input=[dict(type="message", role="user", content=[dict(type="input_text", text="check")])],
+            tools=[dict(type="function", name="view_image"), dict(
+                type="namespace", name="mcp__factory", tools=[
+                    dict(type="function", name=n, parameters={"type": "object"})
+                    for n in ("run_tests", "report_stage", "write_file")])],
+            client_metadata=dict(trace="private"),
+        )
+
+    def test_fixed_provider_and_factory_functions(self):
+        from gateway import codex_request, limits
+        original = self.request()
+        safe = codex_request(original)
+        self.assertEqual([t["name"] for t in safe["tools"]], ["run_tests", "report_stage", "write_file"])
+        self.assertNotIn("client_metadata", safe)
+        self.assertEqual(safe["max_output_tokens"], 4096)
+        for update in (dict(model=MODEL), dict(store=True), dict(stream=False),
+                       dict(tools=original["tools"] + [dict(type="web_search")]),
+                       dict(input=[dict(type="item_reference", id="past")]),
+                       dict(api_base="https://invalid")):
+            with self.assertRaises(Denied):
+                codex_request({**original, **update})
+        policy = dict(jobCents=10, jobCalls=5, codex=dict(enabled=True, edit=True, runTests=True))
+        self.assertEqual(limits(policy, "codex", safe, 10**9), (100_000_000, 5))
+        for flag in ("enabled", "edit", "runTests"):
+            with self.assertRaises(Denied):
+                limits(dict(policy, codex={**policy["codex"], flag: False}), "codex", safe, 10**9)
+
+    def test_responses_meter_and_tool_scope(self):
+        from gateway import ResponsesMeter, CODEX_PRICES
+        meter = ResponsesMeter([{"name": "run_tests"}])
+        self.assertEqual(meter.add(b'data: {"type":"response.output_'), b'')
+        parsed = meter.add(b'item.done","item":{"type":"function_call","name":"run_tests"}}\n\n')
+        self.assertIn(b'"namespace":"mcp__factory"', parsed)
+        self.assertFalse(meter.done)
+        meter.add(b'data: {"type":"response.completed","response":{"status":"completed","usage":'
+                  b'{"input_tokens":100,"input_tokens_details":{"cached_tokens":30},"output_tokens":2}}}\n\n')
+        self.assertTrue(meter.done)
+        self.assertEqual(price(meter.usage, CODEX_PRICES), 155750)
+        with self.assertRaises(Denied):
+            ResponsesMeter([]).add(b'data: {"type":"response.output_item.done","item":{"type":"function_call","name":"exec_command"}}\n')
+        with self.assertRaises(Denied):
+            ResponsesMeter([]).add(b'data: {"type":"response.failed"}\n')

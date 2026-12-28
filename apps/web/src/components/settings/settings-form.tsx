@@ -1,6 +1,6 @@
 "use client";
 
-import { AZURE_MODEL, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
+import { azureModel, azureModelLabel, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -130,8 +130,8 @@ export function SettingsForm({ azure = null, settings, revision: loadedRevision,
           </SettingsRow>
           <SettingsRow label="Default model" htmlFor="defaultModel" wide>
             <NativeSelect id="defaultModel" name="defaultModel" className="w-full" value={shown.defaultModel} {...invalid("defaultModel")} onChange={(event) => edit({ defaultModel: event.target.value })}>
-              <NativeSelectOption value="">{azure ? "Sonnet 5.5 (gateway default)" : "Harness default"}</NativeSelectOption>
-              {HARNESSES[shown.defaultHarness].models.filter(m => !azure || m.id === AZURE_MODEL).map((model) => (
+              <NativeSelectOption value="">{azure ? `${azureModelLabel(shown.defaultHarness)} (gateway default)` : "Harness default"}</NativeSelectOption>
+              {HARNESSES[shown.defaultHarness].models.filter(m => !azure || m.id === azureModel(shown.defaultHarness)).map((model) => (
                 <NativeSelectOption key={model.id} value={model.id}>
                   {model.label}
                 </NativeSelectOption>

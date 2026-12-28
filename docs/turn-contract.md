@@ -1,6 +1,6 @@
 # The turn contract: Phase 1 steps 4 to 7 (synthesis)
 
-The [Azure profile](azure.md) keeps ACP and the turn cursor. Copilot CLI requires an Azure grant and a validated tool policy. Both Azure harnesses refuse ACP permission escalations. The driver filters MCP capabilities and enforces proposal and test permissions at its socket. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
+The [Azure profile](azure.md) keeps ACP and the turn cursor. Copilot CLI and the private Codex profile require an Azure grant and a validated tool policy. Claude Code and Copilot CLI refuse ACP permission escalations. Codex permits one-time approvals only for known factory MCP calls matching the turn grant. The driver filters MCP capabilities and enforces proposal and test permissions at its socket. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
 
 One line: **the turn stream in Postgres is the only cursor.** The driver numbers every line of its log (`seq` 1, 2, 3, …). The ingester stores line `seq` on stream `turn:<turnId>` at stream version `seq`, so a duplicate hits an idempotency key and a gap hits a version fence. A retried or second task asks the database for the stream head and follows from there. The task is a pure step machine over facts, and every side effect has its fact on the attempt stream before or after it, as the table in §4.2 says.
 

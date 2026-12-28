@@ -1,4 +1,4 @@
-import { AZURE_MODEL, azureAllowed, type ActorId, type HarnessChoice, type HarnessId, type RepoFullName, repoHarness, resolveHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
+import { azureModel, azureAllowed, type ActorId, type HarnessChoice, type HarnessId, type RepoFullName, repoHarness, resolveHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
 import { loadAzurePolicy, type Claimed, claimJob, type Db, type Tx, enabledRepo, JobPruned, kickJob, kickWaitingJobs, reviveTurn } from "@factory/db";
 
 export interface IntakeDeps {
@@ -39,7 +39,7 @@ export async function intake(deps: IntakeDeps, req: IntakeRequest): Promise<Inta
   ]);
   const azure = process.env.FACTORY_PLATFORM === "azure";
   if (azure ? !azureAllowed((await loadAzurePolicy(deps.db)).policy, harness, model) : harness === "copilot") return { kind: "refused", reason: "route_unavailable" };
-  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model: azure ? AZURE_MODEL : model, harnessFrom: from }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
+  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model: azure ? azureModel(harness) : model, harnessFrom: from }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
     if (error instanceof JobPruned) return null;
     throw error;
   });

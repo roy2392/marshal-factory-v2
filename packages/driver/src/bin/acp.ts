@@ -9,7 +9,7 @@ export type AcpIncoming =
   | { kind: "error"; id: RequestId; error: AcpError }
   | { kind: "update"; update: unknown }
   | { kind: "notification"; method: string; params: unknown }
-  | { kind: "permission"; id: RequestId; toolCall: unknown; options: unknown };
+  | { kind: "permission"; factoryCheck?: boolean; id: RequestId; toolCall: unknown; options: unknown };
 
 export type AcpError = { code: number | null; message: string; data: unknown };
 
@@ -103,8 +103,8 @@ export function classify(json: unknown): AcpIncoming | { kind: "unsupported"; id
   }
   if (id === undefined) return method === "session/update" ? { kind: "update", update: (params as { update?: unknown } | undefined)?.update } : { kind: "notification", method, params };
   if (method === "session/request_permission") {
-    const p = (params ?? {}) as { toolCall?: unknown; options?: unknown };
-    return { kind: "permission", id, toolCall: p.toolCall, options: p.options };
+    const p = (params ?? {}) as { toolCall?: unknown; options?: unknown; _meta?: { is_mcp_tool_approval?: boolean } };
+    return { kind: "permission", ...(p._meta?.is_mcp_tool_approval === true ? { factoryCheck: true } : {}), id, toolCall: p.toolCall, options: p.options };
   }
   return { kind: "unsupported", id, method };
 }

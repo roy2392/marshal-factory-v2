@@ -8,9 +8,10 @@ export interface TestRun {
 }
 
 export function startTest(call: string, title: string, input: string): TestRun | null {
-  if (title !== "factory-run_tests" && title !== "factory: run_tests" && title !== "mcp__factory__run_tests") return null;
+  if (title !== "mcp.factory.run_tests" && title !== "factory-run_tests" && title !== "factory: run_tests" && title !== "mcp__factory__run_tests") return null;
   try {
-    const { path } = JSON.parse(input);
+    const args = JSON.parse(input);
+    const { path } = title === "mcp.factory.run_tests" ? args.arguments : args;
     if (typeof path !== "string" || !path || path.length > 220) return null;
     return { call, path, status: "running" };
   } catch {
@@ -21,6 +22,16 @@ export function startTest(call: string, title: string, input: string): TestRun |
 // ACP wraps failures in a Markdown fence. Require the driver's exact invocation
 // and Bun's final summary. A clipped transcript must never turn into a green zero.
 export function finishTest(run: TestRun, status: "completed" | "failed", output: string): TestRun {
+  if (output.startsWith("{")) {
+    try {
+      const wrapper = JSON.parse(output);
+      const parts = wrapper.result?.content;
+      if (Array.isArray(parts) && parts.length === 1 && parts[0].type === "text" && typeof parts[0].text === "string") {
+        if (wrapper.error || wrapper.result.isError) status = "failed";
+        output = parts[0].text;
+      }
+    } catch { return { ...run, status: status === "failed" ? "failed" : "unknown" }; }
+  }
   if (status === "failed" && output.startsWith("{")) {
     try {
       const failure = JSON.parse(output);

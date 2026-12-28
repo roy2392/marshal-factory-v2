@@ -5,6 +5,7 @@ import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, type ReportRequest, SCREENSHOTS_ENV, TEST_ENV, TestRequest, type TestReply } from "../protocol";
+import { checkoutFiles } from "./checkout-files";
 import { checkoutRecipeIssue } from "./recipe-gate";
 import { screenshotIssue } from "./screenshot-check";
 
@@ -17,6 +18,7 @@ const screenshotsDescription = (dir: string | undefined) =>
 
 // Flat object schemas: the model API refuses a top-level oneOf, so the waiting-needs-a-question rule is checked by StageReport after the call.
 const prEnabled = process.env.FACTORY_DISABLE_PR !== "1";
+const files = checkoutFiles(process.env[CHECKOUT_ENV], process.env.FACTORY_CODEX_FILES);
 const testsEnabled = process.env[TEST_ENV] === "1";
 const testTool = {
   name: "run_tests",
@@ -64,6 +66,7 @@ const tools = (screenshotDir: string | undefined) => [
       additionalProperties: false,
     },
   },
+  ...files.tools,
   ...(testsEnabled ? [testTool] : []),
 ] as const;
 
@@ -103,6 +106,10 @@ function ask(socket: string, request: ReportRequest | TestRequest): Promise<Repo
 }
 
 async function call(params: { name?: unknown; arguments?: unknown }) {
+  if (files.tools.some(t => t.name === params.name)) {
+    try { return text(files.call(params.name, params.arguments)); }
+    catch { return text("Invalid checkout path, file size or arguments.", true); }
+  }
   const request = toRequest(params.name, params.arguments ?? {});
   if (typeof request === "string") return text(request, true);
   if (request.tool === "request_pr") {

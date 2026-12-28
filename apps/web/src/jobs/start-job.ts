@@ -26,7 +26,7 @@ export async function harnessConnected(db: Db, harness: HarnessId, model: string
 
 export async function notConnected(db: Db, form: NewJobForm): Promise<string | null> {
   if (form.harness === undefined || (await harnessConnected(db, form.harness, form.model))) return null;
-  if (process.env.FACTORY_PLATFORM === "azure") return "This route is unavailable. Choose an enabled harness and Sonnet 5.5.";
+  if (process.env.FACTORY_PLATFORM === "azure") return "This route is unavailable. Choose an enabled harness and its assigned model.";
   return `${HARNESSES[form.harness].label} is not connected. Connect it on the Connect page first.`;
 }
 

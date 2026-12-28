@@ -613,7 +613,7 @@ export const llmCalls = pgTable(
   {
     id: text("id").primaryKey(),
     turnId: text("turn_id").$type<TurnId>().notNull(),
-    endpoint: text("endpoint").$type<"messages" | "count_tokens">().notNull(),
+    endpoint: text("endpoint").$type<"messages" | "count_tokens" | "responses">().notNull(),
     model: text("model").notNull(),
     costNanoUsd: bigint("cost_nano_usd", { mode: "number" }).notNull(),
     usage: jsonb("usage"),

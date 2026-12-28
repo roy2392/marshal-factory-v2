@@ -14,6 +14,8 @@ import uvicorn
 import yaml
 
 MODEL = "claude-sonnet-5.5"
+CODEX_MODEL = "gpt-5.3-codex"
+CODEX_PRICES = dict(input_tokens=1750, output_tokens=14000, cache_read_input_tokens=175)
 MAX_BODY = 256_000
 PRICES = dict(
     input_tokens=2000, output_tokens=10000, cache_read_input_tokens=100, cache_creation_input_tokens=2500
@@ -37,10 +39,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def price(meter):
+def price(meter, rates=PRICES):
     check("input_tokens" in meter and "output_tokens" in meter)
     check(all(type(n) is int and 0 <= n <= 10000000 for n in meter.values()))
-    return sum(PRICES[k] * v for k, v in meter.items())
+    check(meter.keys() <= rates.keys())
+    return sum(rates[k] * v for k, v in meter.items())
 
 
 def validate(body, harness="claude"):
@@ -82,6 +85,112 @@ def validate(body, harness="claude"):
     body.pop("metadata", None)
 
 
+# Keep the ACP factory namespace local. Copilot accepts flat Responses functions.
+FACTORY = {"list_files", "read_file", "write_file", "run_tests", "request_pr", "report_stage"}
+LOCAL_ONLY = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
+              "request_user_input", "view_image", "get_goal", "create_goal", "update_goal"}
+
+
+def codex_request(body):
+    check(isinstance(body, dict) and body.keys() <= set(
+        "model stream input tools tool_choice parallel_tool_calls reasoning store include "
+        "prompt_cache_key client_metadata instructions".split()))
+    check(body.get("model") == CODEX_MODEL and body.get("stream") is True and body.get("store") is False)
+    check(body.get("tool_choice") == "auto" and isinstance(body.get("tools"), list))
+    check(isinstance(body.get("input"), list) and body["input"])
+    functions = []
+    for group in body["tools"]:
+        if group.get("type") == "function" and group.get("name") in LOCAL_ONLY:
+            continue
+        check(group.get("type") == "namespace" and group.get("name") == "mcp__factory")
+        check(isinstance(group.get("tools"), list) and not functions)
+        for tool in group["tools"]:
+            check(tool.get("type") == "function" and tool.get("name") in FACTORY)
+            check(isinstance(tool.get("parameters"), dict))
+            functions.append(dict(type="function", name=tool["name"], parameters=tool["parameters"],
+                                  description=tool.get("description", ""), strict=False))
+    names = {f["name"] for f in functions}
+    check("report_stage" in names and len(names) == len(functions))
+    items = []
+    for item in body["input"]:
+        kind = item.get("type")
+        if kind == "message":
+            check(item.get("role") in ("user", "assistant", "developer", "system"))
+            parts = item.get("content")
+            check(isinstance(parts, list) and all(part.get("type") in ("input_text", "output_text")
+                                                   and isinstance(part.get("text"), str) for part in parts))
+            items.append(dict(role=item["role"], content="\n".join(p["text"] for p in parts)))
+        elif kind == "function_call":
+            check(item.get("namespace") == "mcp__factory" and item.get("name") in FACTORY)
+            check(isinstance(item.get("arguments"), str) and isinstance(item.get("call_id"), str))
+            items.append(dict(type=kind, call_id=item["call_id"], arguments=item["arguments"], name=item["name"]))
+        elif kind == "function_call_output":
+            output = item.get("output")
+            if isinstance(output, list):
+                check(all(part.get("type") == "input_text" for part in output))
+                output = "\n".join(part.get("text") for part in output)
+            check(isinstance(output, str) and isinstance(item.get("call_id"), str))
+            items.append(dict(type=kind, call_id=item["call_id"], output=output))
+        else:
+            check(kind == "reasoning")
+            # Stateless calls can carry encrypted reasoning, never stored response references.
+            encrypted = item.get("encrypted_content")
+            if encrypted:
+                check(isinstance(encrypted, str))
+                items.append(dict(type=kind, encrypted_content=encrypted, summary=[]))
+    check(items)
+    request = dict(model=CODEX_MODEL, input=items, tools=functions, stream=True, store=False,
+                   max_output_tokens=4096, parallel_tool_calls=False, reasoning={"effort": "low"},
+                   include=["reasoning.encrypted_content"])
+    if "instructions" in body:
+        check(isinstance(body["instructions"], str))
+        request["instructions"] = body["instructions"]
+    return request
+
+
+class ResponsesMeter:
+    def __init__(self, tools):
+        self.names = {t["name"] for t in tools}
+        self.buffer = b""
+        self.done = False
+        self.usage = {}
+
+    def scope_item(self, item):
+        check(item.get("type") in ("function_call", "message", "reasoning"))
+        if item["type"] == "function_call":
+            check(item.get("name") in self.names)
+            item["namespace"] = "mcp__factory"
+
+    def add(self, chunk):
+        self.buffer += chunk
+        check(len(self.buffer) <= 1_048_576)
+        output = bytearray()
+        while b"\n" in self.buffer:
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            if line.startswith(b"data:") and line[5:].strip() not in (b"", b"[DONE]"):
+                event = json.loads(line[5:])
+                kind = event.get("type")
+                check(not self.done and kind not in ("error", "response.failed", "response.incomplete"))
+                if kind in ("response.output_item.added", "response.output_item.done"):
+                    self.scope_item(event["item"])
+                if kind == "response.completed":
+                    response = event["response"]
+                    check(response.get("status") == "completed")
+                    for item in response.get("output", []):
+                        self.scope_item(item)
+                    usage = response["usage"]
+                    total = usage["input_tokens"]
+                    cached = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
+                    check(type(total) is int and type(cached) is int and 0 <= cached <= total)
+                    self.usage = dict(input_tokens=total - cached, output_tokens=usage["output_tokens"],
+                                      cache_read_input_tokens=cached)
+                    price(self.usage, CODEX_PRICES)
+                    self.done = True
+                line = b"data: " + json.dumps(event, separators=(",", ":")).encode()
+            output.extend(line + b"\n")
+        return bytes(output)
+
+
 ACTIVE = """
 select id,job,harness,policy from marshal_active_turns where fingerprint=%s
 """
@@ -99,10 +208,10 @@ def limits(policy, harness, body, budget):
     check(access.get("enabled") is True)
     names = {t["name"] for t in body.get("tools", [])}
     if access.get("edit") is not True:
-        check(not names.intersection({"Edit", "Write", "edit", "create"}))
+        check(not names.intersection({"Edit", "Write", "edit", "create", "write_file"}))
     for key, tool in (("requestPr", "request_pr"), ("runTests", "run_tests")):
         if access.get(key) is not True:
-            check(not names.intersection({"mcp__factory__" + tool, "factory-" + tool}))
+            check(not names.intersection({"mcp__factory__" + tool, "factory-" + tool, tool}))
     cents, calls = policy.get("jobCents"), policy.get("jobCalls")
     check(type(cents) is int and 1 <= cents <= 100 and type(calls) is int and 1 <= calls <= 64)
     return min(budget, cents * 10_000_000), calls
@@ -125,23 +234,26 @@ async def reserve(dsn, fingerprint, body, size, budget, harness="claude"):
             from llm_calls c join turns t on t.id=c.turn_id where t.job=%s""",
             (job,),
         )
-        reserve_cost = (size + 8192) * 4000 + body["max_tokens"] * 10000
+        responses = harness == "codex"
+        ceiling = body["max_output_tokens"] * 14000 if responses else body["max_tokens"] * 10000
+        reserve_cost = (size + 8192) * 4000 + ceiling
         check(not pending and count < max_calls and held + reserve_cost <= budget)
-        history = json.dumps(body["messages"], sort_keys=True, separators=(",", ":")).encode()
+        history = json.dumps(body["input" if responses else "messages"], sort_keys=True, separators=(",", ":")).encode()
         request = sha(turn.encode() + b"\0" + history)
         check(
             await one(
                 db,
                 """insert into llm_calls(id,turn_id,endpoint,model,cost_nano_usd)
-          values(%s,%s,'messages','claude-sonnet-5-5',%s) on conflict do nothing returning id""",
-                (request, turn, reserve_cost),
+          values(%s,%s,%s,%s,%s) on conflict do nothing returning id""",
+                (request, turn, "responses" if responses else "messages",
+                 CODEX_MODEL if responses else "claude-sonnet-5-5", reserve_cost),
             )
         )
         return request
 
 
-async def settle(dsn, request, usage):
-    cost = price(usage)
+async def settle(dsn, request, usage, rates=PRICES):
+    cost = price(usage, rates)
     usage = dict(
         input=usage["input_tokens"],
         output=usage["output_tokens"],
@@ -194,14 +306,17 @@ def gated(proxy, dsn, master, budget):
             await send(dict(type="http.response.body", body=b""))
 
         if (
-            scope.get("path") != "/v1/messages"
+            scope.get("path") not in ("/v1/messages", "/v1/responses")
             or scope.get("method") != "POST"
             or scope.get("query_string") not in (None, b"", b"beta=true")
         ):
             return await refuse(404)
         auth = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
         keys = [v for k, v in scope["headers"] if k.lower() == b"x-api-key"]
-        harness = "copilot" if keys else "claude"
+        responses = scope["path"] == "/v1/responses"
+        if responses and (keys or scope.get("query_string")):
+            return await refuse(401)
+        harness = "codex" if responses else "copilot" if keys else "claude"
         if keys:
             if auth or len(keys) != 1:
                 return await refuse(401)
@@ -222,7 +337,10 @@ def gated(proxy, dsn, master, budget):
                 break
         try:
             body = json.loads(data)
-            validate(body, harness)
+            if responses:
+                body = codex_request(body)
+            else:
+                validate(body, harness)
             payload = json.dumps(body, allow_nan=False).encode()
             check(not re.search(rb"-----BEGIN|gh[sopru]_[a-zA-Z0-9]{20,}|sft1\.[\w-]+\.", payload))
             request = await reserve(dsn, sha(auth[0][7:]), body, max(len(data), len(payload)), budget, harness)
@@ -236,7 +354,9 @@ def gated(proxy, dsn, master, budget):
             (b"content-length", str(len(payload)).encode()),
             (b"anthropic-version", b"2023-06-01"),
         ]
-        meter = Meter()
+        if responses:
+            headers.pop()  # Anthropic-Version belongs to Messages only.
+        meter = ResponsesMeter(body["tools"]) if responses else Meter()
         first = True
         success = False
 
@@ -258,9 +378,11 @@ def gated(proxy, dsn, master, budget):
             elif event["type"] == "http.response.body":
                 if success:
                     finished = meter.done
-                    meter.add(event.get("body", b""))
+                    filtered = meter.add(event.get("body", b""))
+                    if responses:
+                        event = dict(event, body=filtered)
                     if meter.done and not finished:
-                        await asyncio.shield(settle(dsn, request, meter.usage))
+                        await asyncio.shield(settle(dsn, request, meter.usage, CODEX_PRICES if responses else PRICES))
                 else:
                     event = dict(
                         event,
@@ -297,13 +419,14 @@ def serve(host="0.0.0.0", port=4000):
         ],
         model_list=[
             dict(
-                model_name=MODEL,
+                model_name=model,
+                model_info={"mode": "responses"} if model == CODEX_MODEL else {},
                 litellm_params=dict(
-                    model="github_copilot/" + MODEL,
+                    model="github_copilot/" + model,
                     litellm_credential_name="inference",
                     github_copilot_auth_type="github_app",
                 ),
-            )
+            ) for model in (MODEL, CODEX_MODEL)
         ],
         general_settings=dict(background_health_checks=False, master_key="os.environ/LITELLM_MASTER_KEY"),
         litellm_settings=dict(

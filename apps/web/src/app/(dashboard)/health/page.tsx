@@ -1,3 +1,4 @@
+import { latestAzureCall } from "../../../azure-readings";
 import { AZURE_HARNESSES, can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
 import { loadAzurePolicy, type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
 import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
@@ -86,7 +87,7 @@ function connectionsReading(r: HealthReadings): string {
 function Connections({ r, now }: { r: HealthReadings; now: Date }) {
   if (process.env.FACTORY_PLATFORM === "azure") return (
     <Rows>
-      <dt>Configured route</dt><dd>Sonnet 5.5 via private LiteLLM</dd>
+      <dt>Configured route</dt><dd>Sonnet 5.5 and GPT-5.3-Codex via private LiteLLM</dd>
       <dt>Model provider</dt><dd>GitHub Copilot · GitHub App</dd>
     </Rows>
   );
@@ -229,9 +230,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const routes = azure ? (await loadAzurePolicy(db().db)).policy : null;
   const enabled = routes ? AZURE_HARNESSES.filter(id => routes[id].enabled).map(id => HARNESSES[id].label) : [];
   const health = healthOf(r, now);
-  const latestCall = azure ? (await db().pool.query<{ settled_at: Date; succeeded: boolean }>(
-    "select settled_at, upstream_status = 200 and end_reason = 'complete' as succeeded from llm_calls where endpoint='messages' and settled_at is not null order by settled_at desc limit 1",
-  )).rows[0] : undefined;
+  const latestCall = azure ? await latestAzureCall(db().pool) : undefined;
   if (azure) {
     health.connections = latestCall?.succeeded
       ? { level: "ok", reasons: [] }

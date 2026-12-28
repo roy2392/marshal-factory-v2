@@ -15,7 +15,7 @@ import json, sys
 source = Path(sys.argv[1]).read_text()
 packages = json.JSONDecoder().raw_decode(source.split("<<'LOCK'\n", 1)[1])[0]["packages"]
 roots = {n: packages["node_modules/"+n]["version"] for n in (
-    "@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/sdk", "@oven/bun-linux-x64", "zod"
+    "@agentclientprotocol/codex-acp", "@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/sdk", "@oven/bun-linux-x64", "zod"
 )}
 keep = {"": {"dependencies": roots}}
 def add(name, parent=""):
@@ -41,6 +41,11 @@ target = Path("/opt/factory")
 PY
 cd /opt/factory
 npm ci --ignore-scripts --no-audit --no-fund --include=optional
+for tool in codex codex-acp; do
+    test -x "/opt/factory/node_modules/.bin/$tool"
+    ln -s "/opt/factory/node_modules/.bin/$tool" "/usr/local/bin/$tool"
+done
+test -d /opt/factory/node_modules/@openai/codex-linux-x64
 ln -s /opt/factory/node_modules/.bin/claude-agent-acp /usr/local/bin/claude-agent-acp
 ln -s /opt/factory/node_modules/@oven/bun-linux-x64/bin/bun /usr/local/bin/bun
 chown -R root:root /opt/factory

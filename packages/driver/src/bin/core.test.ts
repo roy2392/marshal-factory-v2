@@ -266,7 +266,7 @@ describe("driverStep lifecycle", () => {
     const h = new Harness();
     const profile=azureProfile(CLAUDE);
     expect(profile.modeAfterNew).toBe("default");
-    expect(()=>azureProfile(HARNESS_PROFILES.codex)).toThrow();
+    expect(()=>azureProfile(HARNESS_PROFILES.cursor)).toThrow();
     h.feed({kind:"boot",input:INPUT,profile,mcp:MCP,now:0});
     const out=h.feed({kind:"acp.permission",request:"grant",toolCall:{toolCallId:"t9",title:"Bash"},
       options:[{optionId:"yes",kind:"allow_always"},{optionId:"once",kind:"allow_once"}]});
@@ -974,4 +974,21 @@ describe("Azure Copilot CLI over ACP", () => {
     h.feed(cancelled(2));
     expect(h.events.at(-1)).toMatchObject({ type: "driver.finished", payload: { stop: "stopped", stopped_by: "stop-7" } });
   });
+});
+
+test("Azure Codex requires a matching allowed factory call for each one-time grant", () => {
+  const access = { ...INITIAL_AZURE_POLICY.codex, enabled: true, edit: false };
+  const profile = azureProfile(HARNESS_PROFILES.codex, access);
+  const input: TurnInput = { ...INPUT, harness: "codex", model: "gpt-5.3-codex", auth: { kind: "proxy", azure: true, access, token: `sft1.turn.${"A".repeat(43)}`, base_url: "https://gateway.test" } };
+  expect(profile.env("/c").INITIAL_AGENT_MODE).toBe("read-only");
+  for (const [server, tool, check, expected] of [
+    ["factory", "run_tests", true, "allow_once"], ["factory", "write_file", true, null],
+    ["factory", "request_pr", true, null], ["factory", "shell", true, null],
+    ["other", "report_stage", true, null], ["factory", "report_stage", false, null],
+  ] as const) {
+    const h = started(profile, input);
+    h.feed({ kind: "acp.update", now: 10, update: { sessionUpdate: "tool_call", toolCallId: "id", status: "in_progress", kind: "execute", title: "mcp.factory." + tool, rawInput: { server, tool } } });
+    const reply = h.feed({ kind: "acp.permission", factoryCheck: check, request: "ask", toolCall: { toolCallId: "id" }, options: [{ optionId: "allow_session", kind: "allow_always" }, { optionId: "allow_once", kind: "allow_once" }] });
+    expect(reply.at(-1)).toMatchObject({ kind: "acp.permissionReply", optionId: expected });
+  }
 });

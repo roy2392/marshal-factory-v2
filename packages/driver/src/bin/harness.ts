@@ -1,4 +1,4 @@
-import { type AzureAccess, azureInstructions, type HarnessId, INITIAL_AZURE_POLICY } from "@factory/core";
+import { CODEX_MODEL, type AzureAccess, azureInstructions, type HarnessId, INITIAL_AZURE_POLICY } from "@factory/core";
 import { LOGIN_FILES, type TurnAuth } from "../protocol";
 
 export type AuthOf<K extends TurnAuth["kind"]> = Extract<TurnAuth, { kind: K }>;
@@ -10,7 +10,7 @@ export type ProfileCredentials = { env: CredentialEnv; loginFile: string | null 
 /** Claude Code on its own credential talks to api.anthropic.com only, the one host its sandbox may reach. */
 const CLAUDE_DIRECT = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", CLAUDE_CODE_DISABLE_FEATURE_FLAGS: "1" } as const;
 
-export type ModelSetting = { via: "env"; name: string } | { via: "config_option" };
+export type ModelSetting = { via: "env"; name: string } | { via: "config_option" } | { via: "provider_config" };
 
 export type HarnessProfile = {
   harness: HarnessId;
@@ -174,6 +174,29 @@ export function azureProfile(profile: HarnessProfile, access: AzureAccess = INIT
   if (profile.harness === "copilot") {
     const tools = ["view", "grep", "glob", "factory", ...(access.edit ? ["edit", "create"] : [])];
     return { ...profile, command: [...profile.command, "--allow-tool=factory", ...(access.edit ? ["--allow-tool=write"] : []), "--available-tools", ...tools] };
+  }
+  if (profile.harness === "codex") {
+    return {
+      ...profile,
+      denyPermissionRequests: true,
+      model: { via: "provider_config" },
+      env: (dir) => ({ CODEX_HOME: dir, NO_BROWSER: "1", MODEL_PROVIDER: "marshal", INITIAL_AGENT_MODE: "read-only" }),
+      credentials: {
+        loginFile: LOGIN_FILES.codex,
+        env: { proxy: ({ base_url, token }) => ({
+          MARSHAL_TURN: token,
+          CODEX_CONFIG: JSON.stringify({
+            model: CODEX_MODEL, model_provider: "marshal", model_reasoning_effort: "low",
+            model_providers: { marshal: {
+              name: "Marshal", base_url: new URL("/v1", base_url).href, wire_api: "responses",
+              env_key: "MARSHAL_TURN", request_max_retries: 0, stream_max_retries: 0, supports_websockets: false,
+            } },
+            web_search: "disabled", analytics: { enabled: false },
+            features: { shell_tool: false, unified_exec: false, multi_agent: false, tool_search: false, goals: false, hooks: false },
+          }),
+        }) },
+      },
+    };
   }
   if (profile.harness !== "claude") throw new Error("unsupported Azure harness");
   const files = ["Read", ...(access.edit ? ["Edit", "Write"] : []), "Glob", "Grep"];

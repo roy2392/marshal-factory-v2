@@ -1,7 +1,7 @@
 "use client";
 
 import { useAzure } from "@/components/platform";
-import { AZURE_MODEL, AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
+import { azureModel, azureModelLabel, AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -232,13 +232,13 @@ export function RepoPolicyForm({
             <NativeSelectOption value="">Harness default</NativeSelectOption>
             {harness === ""
               ? null
-              : HARNESSES[harness].models.filter(m => !azure || m.id === AZURE_MODEL).map((model) => (
+              : HARNESSES[harness].models.filter(m => !azure || m.id === azureModel(harness)).map((model) => (
                   <NativeSelectOption key={model.id} value={model.id}>
                     {model.label}
                   </NativeSelectOption>
                 ))}
           </NativeSelect>
-          <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : azure ? "The gateway default is Sonnet 5.5." : "Harness default lets the harness pick."}</FieldDescription>
+          <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : azure ? `The gateway default is ${azureModelLabel(harness)}.` : "Harness default lets the harness pick."}</FieldDescription>
           {fieldError("defaultModel")}
         </Field>
         <Field inert={pending} className="flex-row gap-3 sm:col-span-2">

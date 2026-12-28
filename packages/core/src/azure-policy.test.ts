@@ -21,3 +21,14 @@ test("Copilot labels and picks keep the correct model and source", () => {
   expect(parseOverrides(["agent:copilot", "model:gpt-5.5"]).kind).toBe("refused");
   expect(azureInstructions({ ...INITIAL_AZURE_POLICY.copilot, review: true, edit: false, requestPr: false })).toContain("Review changed files");
 });
+
+test("pre-Codex policies load with the new route closed until an owner opts in", () => {
+  const p = INITIAL_AZURE_POLICY;
+  const old = AzurePolicy.parse({ claude: p.claude, copilot: p.copilot, jobCalls: 4, jobCents: 25 });
+  expect(azureAllowed(old, "codex", null)).toBe(false);
+  const enabled = { ...old, codex: { ...old.codex, enabled: true } };
+  expect(azureAllowed(enabled, "codex", "gpt-5.3-codex")).toBe(true);
+  expect(azureAllowed(enabled, "codex", AZURE_MODEL)).toBe(false);
+  expect(azureAllowed(enabled, "claude", "gpt-5.3-codex")).toBe(false);
+  expect(parseOverrides(["model:gpt-5.3-codex"])).toMatchObject({ harness: { harness: "codex" } });
+});

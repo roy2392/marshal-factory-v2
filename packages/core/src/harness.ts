@@ -53,6 +53,7 @@ export const HARNESSES: Record<HarnessId, HarnessSpec> = {
       model("gpt-5.6-terra", "GPT-5.6 Terra"),
       model("gpt-5.6-luna", "GPT-5.6 Luna"),
       model("gpt-5.5", "GPT-5.5"),
+      model("gpt-5.3-codex", "GPT-5.3-Codex"),
     ],
     egress: { proxy: [], api_key: ["api.openai.com", "chatgpt.com"], subscription: ["chatgpt.com", "auth.openai.com"] },
     loginEgress: ["auth.openai.com"],

@@ -50,7 +50,7 @@ class Boundary(unittest.TestCase):
         self.assertEqual(desired.http.enforcement_mode, "Enforced")
         self.assertEqual(
             [r.match.path for r in desired.http.rules],
-            ["/v1/messages", "/acme/demo.git/info/refs", "/acme/demo.git/git-upload-pack"],
+            ["/v1/messages", "/v1/responses", "/acme/demo.git/info/refs", "/acme/demo.git/git-upload-pack"],
         )
         self.assertEqual(desired.http.traffic_inspection, "Full")
         for repo in ["*", "acme/..", "acme/demo?x", ""]:

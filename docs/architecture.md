@@ -1,6 +1,6 @@
 # Software Factory V2: Architecture
 
-The [Azure runtime](azure.md) replaces the Render execution and inference paths when `FACTORY_PLATFORM=azure`. It shares the event store and uses separate deployment infrastructure. Azure accepts Claude Code and GitHub Copilot CLI over ACP. Both use private LiteLLM and the organization’s GitHub Copilot installation. Workspace policy revisions control admission separately from job and repository defaults.
+The [Azure runtime](azure.md) replaces the Render execution and inference paths when `FACTORY_PLATFORM=azure`. It shares the event store and uses separate deployment infrastructure. Azure accepts Claude Code, GitHub Copilot CLI and Codex over ACP. All three use private LiteLLM and the organization’s GitHub Copilot installation. Workspace policy revisions control admission separately from job and repository defaults.
 
 Companion to [prd.md](../prd.md). This document says how V2 is built. Library choices are in [tech-stack.md](tech-stack.md), and V1 reuse is in [v1-port-map.md](archive/v1-port-map.md).
 

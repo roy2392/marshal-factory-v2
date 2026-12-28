@@ -102,7 +102,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
         case "notification":
           return dispatch({ kind: "acp.notification", method: message.method, params: message.params });
         case "permission":
-          return dispatch({ kind: "acp.permission", request: message.id, toolCall: message.toolCall, options: message.options });
+          return dispatch({ kind: "acp.permission", ...(message.factoryCheck ? { factoryCheck: true } : {}), request: message.id, toolCall: message.toolCall, options: message.options });
       }
     },
     record,
@@ -171,7 +171,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(input.harness === "codex" && access ? [{ name: "FACTORY_CODEX_FILES", value: access.edit ? "edit" : "read" }] : []), ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);

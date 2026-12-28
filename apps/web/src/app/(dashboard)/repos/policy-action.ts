@@ -54,7 +54,7 @@ export async function saveRepoPolicy(_previous: RepoPolicyState, form: FormData)
   }
   const { repo, requestId, revision } = ids.data;
   if (process.env.FACTORY_PLATFORM === "azure" && next.data.defaultHarness && !(await harnessConnected(db().db, next.data.defaultHarness, next.data.defaultModel))) {
-    return { kind: "error", message: "Choose an enabled LiteLLM route with Sonnet 5.5.", field: "defaultHarness" };
+    return { kind: "error", message: "Choose an enabled harness and its assigned LiteLLM model.", field: "defaultHarness" };
   }
   const harness = next.data.defaultHarness;
   const current = (await listRepos(db().db)).find((row) => row.fullName === repo)?.policy.defaultHarness ?? null;

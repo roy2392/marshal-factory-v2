@@ -19,3 +19,14 @@ export function saveAzurePolicy(db: Db, by: ActorId, revision: number, change: A
     return "saved";
   });
 }
+
+// ACP can return end_turn even after a transport error. Check after the turn grant closes.
+export async function azureInferenceComplete(db: Queryable, turn: string) {
+  const { rows } = await db.execute<{ ok: boolean }>(sql`
+    select count(*) > 0 and count(*) filter (
+      where end_reason is distinct from 'complete' or upstream_status is distinct from 200
+        or settled_at is null or usage is null
+    ) = 0 as ok from llm_calls where turn_id = ${turn}
+  `);
+  return rows[0]?.ok === true;
+}

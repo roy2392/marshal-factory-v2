@@ -16,7 +16,9 @@ CREATE OR REPLACE VIEW marshal_active_turns WITH (security_barrier = true) AS
 select a.fingerprint,t.id,t.job,j.harness,
        (select policy from azure_policies order by revision desc limit 1) as policy
 from azure_turns a join turns t on t.id=a.turn join jobs j on j.id=t.job
-where j.harness in ('claude','copilot') and (t.model is null or t.model='claude-sonnet-5-5') and t.state='running' and t.credential='proxy'
+where ((j.harness in ('claude','copilot') and (t.model is null or t.model='claude-sonnet-5-5'))
+       or (j.harness='codex' and coalesce(t.model,j.model)='gpt-5.3-codex'))
+and t.state='running' and t.credential='proxy'
 and j.attempt=t.attempt and j.stop_requested_at is null and t.deadline>clock_timestamp()
 and not exists(select 1 from llm_closed_turns c where c.turn_id=t.id)
 and exists(select 1 from azure_runs r where r.id::text=t.run_id and r.task='runTurn'

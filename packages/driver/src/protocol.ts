@@ -1,4 +1,4 @@
-import { AzureAccess, API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
+import { CODEX_MODEL, AzureAccess, API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
 import { ID_MAX, MODEL_MAX, PrRequest, StageReport, TEXT_MAX } from "@factory/events";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
@@ -90,7 +90,7 @@ export type TurnAuth = z.infer<typeof TurnAuth>;
 export const AUTH_KINDS: { readonly [H in HarnessId]: readonly TurnAuth["kind"][] } = {
   copilot: ["proxy"],
   claude: ["proxy", "api_key", "oauth_token"],
-  codex: ["api_key", "file"],
+  codex: ["api_key", "file", "proxy"],
   cursor: ["api_key", "file"],
   grok: ["api_key", "file"],
 };
@@ -107,6 +107,7 @@ const TurnInputFields = z.strictObject({
 });
 
 export const TurnInput = TurnInputFields.extend({ auth: TurnAuth }).refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind) &&
+  (input.harness !== "codex" || input.auth.kind !== "proxy" || (input.auth.azure === true && input.auth.access?.enabled === true && input.model === CODEX_MODEL)) &&
   (input.harness !== "copilot" || (input.auth.kind === "proxy" && input.auth.azure === true && input.auth.access?.enabled === true)), {
   message: "the harness does not take this kind of credential",
   path: ["auth", "kind"],

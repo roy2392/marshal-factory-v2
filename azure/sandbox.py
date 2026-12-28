@@ -39,7 +39,10 @@ def policy(url, repositories):
             action=m.EgressRuleAction(type="Allow"),
         )
 
-    rules = [rule("inference", parsed.hostname, "/v1/messages", "POST")]
+    rules = [
+        rule("inference", parsed.hostname, "/v1/messages", "POST"),
+        rule("responses", parsed.hostname, "/v1/responses", "POST"),
+    ]
     repos = repositories.split(",")
     if len(repos) > 10:
         raise ValueError("too many repositories")

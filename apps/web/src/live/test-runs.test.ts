@@ -10,3 +10,12 @@ test("Copilot CLI MCP successes and errors use the same Bun report as Claude", (
   expect(finishTest(start, "failed", output).status).toBe("failed");
   expect(finishTest(start, "completed", output.slice(0, 40)).status).toBe("unknown");
 });
+
+test("Codex MCP uses nested arguments and a structured result", () => {
+  const run = startTest("a", "mcp.factory.run_tests", JSON.stringify({ arguments: { path: "a.test.ts" } }))!;
+  const text = "bun test ./a.test.ts — exit 0\n 6 pass\n 0 fail\nRan 6 tests across 1 file. [5ms]\n";
+  const output = JSON.stringify({ result: { content: [{ type: "text", text }] }, error: null });
+  expect(finishTest(run, "completed", output)).toMatchObject({ status: "passed", counts: { passed: 6 } });
+  expect(finishTest(run, "failed", output).status).toBe("failed");
+  expect(finishTest(run, "completed", output.slice(0, 70)).status).toBe("unknown");
+});

@@ -1,4 +1,4 @@
-import { AZURE_HARNESSES, AZURE_SKILLS, AzurePolicy, HARNESSES, type AzureHarness } from "@factory/core";
+import { AZURE_HARNESSES, azureModelLabel, AZURE_SKILLS, AzurePolicy, HARNESSES, type AzureHarness } from "@factory/core";
 import { loadAzurePolicy, saveAzurePolicy } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
@@ -28,7 +28,7 @@ async function save(form: FormData) {
     return { enabled: checked("enabled"), edit: checked("edit"), runTests: checked("runTests"), requestPr: checked("requestPr"),
       ...Object.fromEntries(Object.keys(AZURE_SKILLS).map(key => [key, checked(key)])) };
   };
-  const next = AzurePolicy.safeParse({ claude: read("claude"), copilot: read("copilot"), jobCents: Number(form.get("jobCents")), jobCalls: Number(form.get("jobCalls")) });
+  const next = AzurePolicy.safeParse({ claude: read("claude"), copilot: read("copilot"), codex: read("codex"), jobCents: Number(form.get("jobCents")), jobCalls: Number(form.get("jobCalls")) });
   if (!next.success || !Number.isSafeInteger(revision) || revision < 0 || !form.has("complete")) redirect(path + "?result=invalid");
   const result = await saveAzurePolicy(db().db, owner.actor, revision, next.data);
   revalidatePath("/", "layout");
@@ -36,9 +36,8 @@ async function save(form: FormData) {
 }
 
 const blocked = {
-  codex: "Needs a metered Responses endpoint and a restricted Codex ACP profile.",
   cursor: "The current adapter requires a Cursor account and direct vendor access.",
-  grok: "The current adapter uses xAI credentials and direct vendor access.",
+  grok: "Custom Responses routing works in isolation. Grok ACP still exposes shell and subagent tools outside the sandbox policy.",
 } as const;
 
 export async function AzureHarnesses({ result }: { result: string | string[] | undefined }) {
@@ -48,7 +47,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
     <SettingsHeader title="Harnesses" description="Control which agents run in Azure ACA and what each can do." />
     <div className="mb-5 rounded-xl border bg-card p-4 text-sm">
       <h2 className="font-medium">GitHub Copilot via private LiteLLM</h2>
-      <p className="mt-1 text-muted-foreground">Sonnet 5.5 · GitHub App authentication · No direct provider fallback</p>
+      <p className="mt-1 text-muted-foreground">Sonnet 5.5 and GPT-5.3-Codex · GitHub App authentication · No direct provider fallback</p>
       <p className="mt-2">Marshal uses ACP to drive each agent. Only model requests go through LiteLLM. The sandbox enforces tool permissions. PR publication and merging require separate human approval.</p>
     </div>
     <form action={save} key={revision} className="space-y-5">
@@ -69,7 +68,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
         );
         return <fieldset key={id} aria-label={HARNESSES[id].label} className="rounded-xl border bg-card p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-            <h2 className="flex items-center gap-2 font-medium"><HarnessLogo harness={id} className="size-5" />{HARNESSES[id].label}{id === "copilot" && <span className="rounded-md bg-muted px-2 py-1 text-xs">Pilot</span>}</h2>
+            <h2 className="flex items-center gap-2 font-medium"><HarnessLogo harness={id} className="size-5" />{HARNESSES[id].label}<span className="text-sm text-muted-foreground">{azureModelLabel(id)}</span>{id !== "claude" && <span className="rounded-md bg-muted px-2 py-1 text-xs">Pilot</span>}</h2>
             {toggle("enabled", "Enabled")}
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -80,7 +79,7 @@ export async function AzureHarnesses({ result }: { result: string | string[] | u
               {(Object.keys(AZURE_SKILLS) as (keyof typeof AZURE_SKILLS)[]).map(k => toggle(k, AZURE_SKILLS[k].label, AZURE_SKILLS[k].text))}
             </div>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">Always available when enabled · Read, search and MCP stage reporting</p>
+          <p className="mt-3 text-xs text-muted-foreground">Always available when enabled · {id === "codex" ? "List and read checkout files" : "Read and search"} and MCP stage reporting</p>
         </fieldset>;
       })}
       <p className="text-sm text-muted-foreground">Skills add reviewed instructions to new turns. The pstack bundle and custom MCP servers are unavailable on this Azure image. Unrestricted shell access is blocked. Stop active jobs to revoke running tools. Disabling a harness blocks its next model call.</p>

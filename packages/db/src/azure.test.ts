@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
-import { loadAzurePolicy, saveAzurePolicy } from "./azure-policy";
+import { azureInferenceComplete, loadAzurePolicy, saveAzurePolicy } from "./azure-policy";
 import { actorOf, TurnId } from "@factory/core";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
@@ -107,6 +107,17 @@ describeDb("Azure durable dispatch", () => {
     const last = (await acquireRun(pool, runId))!;
     expect(await reviewPublication(pool, last, { ...proposal, body: "altered" })).toBe("approved");
     expect(await finishRun(pool, last, true)).toBeTrue();
+  });
+
+  test("a gateway refusal or unsettled request cannot finish a successful Azure turn", async () => {
+    const id = "turn_gateway_test";
+    expect(await azureInferenceComplete(pg.db, id)).toBe(false);
+    await pg.pool.query("insert into llm_calls(id,turn_id,endpoint,model,cost_nano_usd) values('test-codex',$1,'responses','gpt-5.3-codex',100)", [id]);
+    expect(await azureInferenceComplete(pg.db, id)).toBe(false);
+    await pg.pool.query("update llm_calls set settled_at=now(),end_reason='complete',upstream_status=200,usage='{}' where turn_id=$1", [id]);
+    expect(await azureInferenceComplete(pg.db, id)).toBe(true);
+    await pg.pool.query("update llm_calls set upstream_status=403 where turn_id=$1", [id]);
+    expect(await azureInferenceComplete(pg.db, id)).toBe(false);
   });
 
   test("grant registration is repeatable without storing the bearer or rotating it on retry", async () => {

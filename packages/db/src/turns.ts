@@ -38,6 +38,7 @@ import {
   workspaceSetUp,
 } from "@factory/events";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { azureInferenceComplete } from "./azure-policy";
 import { sandboxNameOf } from "./jobs";
 import type { Db, Queryable } from "./pool";
 import { EVENT_COLUMNS, readStream } from "./read";
@@ -242,6 +243,10 @@ export async function recordTurnFact(db: Db, p: TurnProgress, fact: TurnFact): P
   const stream = attemptStream(p.job.id, p.attempt);
   try {
     return await db.transaction(async (tx) => {
+      if (process.env.FACTORY_PLATFORM === "azure" && fact.kind === "turn_ended" && fact.outcome === "done") {
+        const signalled = p.turn.lastReport === "waiting" || p.turn.prRequestSeq !== null;
+        if (!signalled || !(await azureInferenceComplete(tx, p.turn.id))) fact = { ...fact, outcome: "failed_agent" };
+      }
       const [row] = await insertEvents(tx, stream, [factEvent(p, fact)], { expectedVersion: p.attemptVersion });
       if (!row?.inserted) return "already";
       if (fact.kind === "turn_ended") await wakeJob(tx, p.job.id);
