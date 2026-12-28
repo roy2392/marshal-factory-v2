@@ -1,3 +1,4 @@
+import { AzureUsage } from "./azure-usage";
 import { harnessLabel, modelLabel } from "@factory/core";
 import { loadSettings, spendSummary } from "@factory/db";
 import Link from "next/link";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 const utcDay = (at: Date) => at.toISOString().slice(0, 10);
 
 export default async function SpendPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  await requirePrincipal();
+  const me = await requirePrincipal();
   const now = new Date();
   const view = spendViewOf(await searchParams, now);
   const [summary, { computeUsdPerHour }] = await Promise.all([spendSummary(db().db, view.period, now), loadSettings(db().db)]);
@@ -47,6 +48,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         </p>
         <PeriodControl path="/spend" choice={view.choice} from={view.from ?? utcDay(view.period.from)} to={view.to ?? utcDay(lastDay < view.period.from ? view.period.from : lastDay)} />
       </header>
+      {process.env.FACTORY_PLATFORM === "azure" && <AzureUsage from={view.period.from} to={until} owner={me.role === "owner"} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SpendSplitCard total={summary.total} groupings={groupings} usdPerHour={computeUsdPerHour} />
         <SpendChart series={series} usdPerHour={computeUsdPerHour} />

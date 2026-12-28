@@ -2,7 +2,7 @@
 
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
+import { AZURE_MODEL, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
 import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, PlusIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
@@ -27,7 +27,7 @@ const spent = new Set<string>();
 
 type Connected = Partial<Record<ProviderId, ConnectionMethod>>;
 
-const usable = (harness: HarnessId, connected: Connected) => turnCredentialSource(harness, connected[harness] ?? null, null) !== null;
+const usable = (harness: HarnessId, connected: Connected) => harness !== "copilot" && turnCredentialSource(harness, connected[harness] ?? null, null) !== null;
 
 const FOCUS_KEYS = new Set(["/", "c"]);
 
@@ -56,12 +56,12 @@ const pill = "cursor-pointer outline-none transition-[background-color,border-co
 const IME_CONFIRM_MS = 100;
 
 /** `configure` is whether this person may change settings, so the composer links to the repo and harness pages. `notice` sits under the greeting. */
-export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice, azure = false }: { azure?:boolean; submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
+export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice, azure = false }: { azure?:false | readonly HarnessId[]; submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
   const reduce = useReducedMotion();
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
-    if(azure) return {harness:"claude",model:"claude-sonnet-5-5"};
     const chosen = repos.find((option) => option.fullName === fullName)?.preset ?? workspace;
+    if (azure) return { harness: chosen.harness, model: AZURE_MODEL };
     if (usable(chosen.harness, connected)) return chosen;
     return { harness: HARNESS_IDS.find((id) => usable(id, connected)) ?? chosen.harness, model: null };
   };
@@ -87,7 +87,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
-  const unconnected = HARNESS_IDS.filter((id) => !usable(id, connected)).map((id) => HARNESSES[id].label);
+  const unconnected = HARNESS_IDS.filter((id) => id !== "copilot" && !usable(id, connected)).map((id) => HARNESSES[id].label);
 
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
@@ -254,7 +254,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
           <div className="flex items-center gap-1 p-2 ps-2.5">
             <input type="hidden" name="harness" value={harness} />
             <input type="hidden" name="model" value={model} />
-            {azure ? <span className="flex items-center gap-1.5 px-2 text-xs"><HarnessLogo harness="claude" className="size-3.5" />Claude Code · Sonnet 5.5 via GitHub Copilot</span> : <Select
+            {azure && !azure.length ? <span className="px-2 text-xs">No enabled harness. Ask the owner to enable one.</span> : <Select
               value={choiceOf(harness, model)}
               readOnly={pending}
               onValueChange={(value) => {
@@ -267,13 +267,13 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               <SelectTrigger aria-label="Harness and model" size="sm" className="w-auto min-w-0 max-w-full shrink gap-1.5 border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
                 <HarnessLogo harness={harness} className="size-3.5 shrink-0" />
                 <span className="truncate">
-                  <span className="font-medium">{HARNESSES[harness].label}</span>
+                  <span className="font-medium">{HARNESSES[harness].label}{azure && !azure.includes(harness) ? " (disabled)" : ""}</span>
                   <span className="text-muted-foreground"> · {modelLabel(harness, model)}</span>
                 </span>
               </SelectTrigger>
               <SelectPopup align="start" alignItemWithTrigger={false}>
-                {HARNESS_IDS.map((id) => {
-                  const ready = usable(id, connected);
+                {(azure || HARNESS_IDS.filter(id => id !== "copilot")).map((id) => {
+                  const ready = azure || usable(id, connected);
                   return (
                     <SelectGroup key={id}>
                       <SelectGroupLabel className="flex items-center gap-1.5 px-2 py-1.5 font-medium text-muted-foreground text-xs">
@@ -282,7 +282,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                         {ready ? null : <span className="font-normal">· not connected</span>}
                       </SelectGroupLabel>
                       {ready
-                        ? modelOptions(id).map((option) => (
+                        ? modelOptions(id).filter(option => !azure || option.value === AZURE_MODEL).map((option) => (
                             <SelectItem key={option.value} value={choiceOf(id, option.value)}>
                               {option.label}
                             </SelectItem>
@@ -295,7 +295,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             </Select>}
             {!azure && unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
             <div className="ms-auto flex shrink-0 items-center gap-1">
-              <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
+              <Button type="submit" size="icon-sm" disabled={pending || !hydrated || (azure && !azure.includes(harness))} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
                     {pending ? <Spinner /> : <ArrowUpIcon />}

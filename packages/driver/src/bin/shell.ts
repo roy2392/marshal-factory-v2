@@ -51,10 +51,12 @@ export async function runDriver(run: DriverRun): Promise<void> {
   let nextReply = 0;
 
   process.chdir(paths.dir);
-  const tests = input.auth.kind === "proxy" && input.auth.azure && profile.harness === "claude" && user && process.getuid?.() === 0
+  const access = input.auth.kind === "proxy" && input.auth.azure ? input.auth.access : undefined;
+  const tests = input.auth.kind === "proxy" && input.auth.azure && (access?.runTests ?? true) && user && process.getuid?.() === 0
     ? azureTests(input.cwd, paths.dir, user)
     : null;
   const reports = await serveReports(basename(paths.socket), (request, reply) => {
+    if (request.tool === "request_pr" && access?.requestPr === false) return reply({ ok: false, error: "PR proposals are disabled." });
     const replyTo = nextReply++;
     replies.set(replyTo, reply);
     record("report", request);
@@ -169,7 +171,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv, ...(access?.requestPr === false ? [{ name: "FACTORY_DISABLE_PR", value: "1" }] : []), ...(tests ? [{ name: TEST_ENV, value: "1" }] : [])] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);

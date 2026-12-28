@@ -8,7 +8,7 @@ export interface TestRun {
 }
 
 export function startTest(call: string, title: string, input: string): TestRun | null {
-  if (title !== "factory: run_tests" && title !== "mcp__factory__run_tests") return null;
+  if (title !== "factory-run_tests" && title !== "factory: run_tests" && title !== "mcp__factory__run_tests") return null;
   try {
     const { path } = JSON.parse(input);
     if (typeof path !== "string" || !path || path.length > 220) return null;
@@ -21,6 +21,13 @@ export function startTest(call: string, title: string, input: string): TestRun |
 // ACP wraps failures in a Markdown fence. Require the driver's exact invocation
 // and Bun's final summary. A clipped transcript must never turn into a green zero.
 export function finishTest(run: TestRun, status: "completed" | "failed", output: string): TestRun {
+  if (status === "failed" && output.startsWith("{")) {
+    try {
+      const failure = JSON.parse(output);
+      const prefix = "MCP server 'factory': ";
+      if (failure.code === "failure" && typeof failure.message === "string" && failure.message.startsWith(prefix)) output = failure.message.slice(prefix.length);
+    } catch { return { ...run, status: "failed" }; }
+  }
   const text = output.replaceAll("\r\n", "\n").trim().replace(/^`{3}\n/, "").replace(/\n`{3}$/, "");
   const first = text.split("\n", 1)[0] ?? "";
   const command = `bun test ./${run.path} — `;

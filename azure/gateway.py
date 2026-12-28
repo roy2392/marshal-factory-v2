@@ -43,26 +43,25 @@ def price(meter):
     return sum(PRICES[k] * v for k, v in meter.items())
 
 
-def validate(body):
+def validate(body, harness="claude"):
     check(isinstance(body, dict) and body.keys() <= FIELDS)
     check(body.get("model") == MODEL and body.get("stream") is True)
     check(isinstance(body.get("messages"), list) and body["messages"])
-    check(type(body.get("max_tokens")) is int and 0 < body["max_tokens"] <= 8192)
-    names = {tool.get("name") for tool in body.get("tools", []) if isinstance(tool, dict)}
-    check({"Read", "Edit", "Write", "mcp__factory__report_stage"} <= names)
-    check(
-        names
-        <= {
-            "Read",
-            "Edit",
-            "Write",
-            "Glob",
-            "Grep",
-            "mcp__factory__report_stage",
-            "mcp__factory__request_pr",
-            "mcp__factory__run_tests",
-        }
-    )
+    check(type(body.get("max_tokens")) is int and body["max_tokens"] > 0)
+    if harness == "copilot":
+        check(body["max_tokens"] <= 64000)
+        body["max_tokens"] = min(body["max_tokens"], 4096)
+        # CLI defaults include provider-specific adaptive thinking extensions.
+        body.pop("thinking", None)
+        body.pop("output_config", None)
+    check(body["max_tokens"] <= 8192)
+    check(isinstance(body.get("tools"), list))
+    names = {tool.get("name") for tool in body["tools"] if isinstance(tool, dict)}
+    check(len(names) == len(body["tools"]))
+    prefix = "factory-" if harness == "copilot" else "mcp__factory__"
+    files = {"view", "edit", "create", "grep", "glob"} if harness == "copilot" else {"Read", "Edit", "Write", "Glob", "Grep"}
+    check(("view" if harness == "copilot" else "Read") in names and prefix + "report_stage" in names)
+    check(names <= files | {prefix + n for n in ("report_stage", "run_tests", "request_pr")})
     check(all(isinstance(t, dict) and not t.get("type") for t in body.get("tools", [])))
     check(body.get("tool_choice", {"type": "auto"}).get("type") == "auto")
 
@@ -84,7 +83,7 @@ def validate(body):
 
 
 ACTIVE = """
-select id,job from marshal_active_turns where fingerprint=%s
+select id,job,harness,policy from marshal_active_turns where fingerprint=%s
 """
 
 
@@ -92,11 +91,30 @@ async def one(db, query, params):
     return await (await db.execute(query, params)).fetchone()
 
 
-async def reserve(dsn, fingerprint, body, size, budget):
+def limits(policy, harness, body, budget):
+    if policy is None:
+        check(harness == "claude")
+        return min(budget, 1_000_000_000), 64
+    access = policy.get(harness, {})
+    check(access.get("enabled") is True)
+    names = {t["name"] for t in body.get("tools", [])}
+    if access.get("edit") is not True:
+        check(not names.intersection({"Edit", "Write", "edit", "create"}))
+    for key, tool in (("requestPr", "request_pr"), ("runTests", "run_tests")):
+        if access.get(key) is not True:
+            check(not names.intersection({"mcp__factory__" + tool, "factory-" + tool}))
+    cents, calls = policy.get("jobCents"), policy.get("jobCalls")
+    check(type(cents) is int and 1 <= cents <= 100 and type(calls) is int and 1 <= calls <= 64)
+    return min(budget, cents * 10_000_000), calls
+
+
+async def reserve(dsn, fingerprint, body, size, budget, harness="claude"):
     async with await psycopg.AsyncConnection.connect(dsn, connect_timeout=5) as db:
         active = await one(db, ACTIVE, (fingerprint,))
         check(active)
-        turn, job = active
+        turn, job, granted, policy = active
+        check(granted == harness)
+        budget, max_calls = limits(policy, harness, body, budget)
         for key in ("azure-job:" + job, "llm:" + turn):
             await db.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
         check(await one(db, ACTIVE, (fingerprint,)) == active)
@@ -108,7 +126,7 @@ async def reserve(dsn, fingerprint, body, size, budget):
             (job,),
         )
         reserve_cost = (size + 8192) * 4000 + body["max_tokens"] * 10000
-        check(not pending and count < 64 and held + reserve_cost <= budget)
+        check(not pending and count < max_calls and held + reserve_cost <= budget)
         history = json.dumps(body["messages"], sort_keys=True, separators=(",", ":")).encode()
         request = sha(turn.encode() + b"\0" + history)
         check(
@@ -182,6 +200,12 @@ def gated(proxy, dsn, master, budget):
         ):
             return await refuse(404)
         auth = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
+        keys = [v for k, v in scope["headers"] if k.lower() == b"x-api-key"]
+        harness = "copilot" if keys else "claude"
+        if keys:
+            if auth or len(keys) != 1:
+                return await refuse(401)
+            auth = [b"Bearer " + keys[0]]
         if len(auth) != 1 or not re.fullmatch(
             rb"Bearer sft1\.[A-Za-z0-9_-]{1,270}\.[A-Za-z0-9_-]{43}", auth[0]
         ):
@@ -198,10 +222,10 @@ def gated(proxy, dsn, master, budget):
                 break
         try:
             body = json.loads(data)
-            validate(body)
+            validate(body, harness)
             payload = json.dumps(body, allow_nan=False).encode()
             check(not re.search(rb"-----BEGIN|gh[sopru]_[a-zA-Z0-9]{20,}|sft1\.[\w-]+\.", payload))
-            request = await reserve(dsn, sha(auth[0][7:]), body, max(len(data), len(payload)), budget)
+            request = await reserve(dsn, sha(auth[0][7:]), body, max(len(data), len(payload)), budget, harness)
         except (ValueError, Denied, TypeError, AttributeError, RecursionError):
             return await refuse(403)
         except psycopg.Error:

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TurnId } from "@factory/core";
+import { INITIAL_AZURE_POLICY, TurnId } from "@factory/core";
 import { bundlePaths, DRIVER_PROTOCOL, fingerprintOf, FOLLOW_EXIT, LoginText, rootOfBundle, secretValuesOf, spentAuth, SpentAuth, TurnInput } from "./protocol";
 
 const turn = TurnId.parse("turn_protocol");
@@ -55,4 +55,13 @@ describe("a turn's credential", () => {
       expect(parsed.error?.issues[0]?.path).toEqual(["auth", "kind"]);
     }
   });
+});
+
+test("Copilot CLI never accepts direct credentials or the legacy proxy", () => {
+  const auth = { kind: "proxy", base_url: "https://gateway.test", token: `sft1.turn.${"X".repeat(43)}` };
+  const job = { ...base, harness: "copilot", model: "claude-sonnet-5.5" };
+  for (const refused of [auth, { kind: "api_key", value: TOKEN }, { ...auth, azure: true }, { ...auth, azure: true, access: INITIAL_AZURE_POLICY.copilot }]) {
+    expect(TurnInput.safeParse({ ...job, auth: refused }).success).toBe(false);
+  }
+  expect(TurnInput.safeParse({ ...job, auth: { ...auth, azure: true, access: { ...INITIAL_AZURE_POLICY.copilot, enabled: true } } }).success).toBe(true);
 });

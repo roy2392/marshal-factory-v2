@@ -144,7 +144,7 @@ async function run(paths: TurnPaths): Promise<void> {
   installFactorySkill(root);
   if (claimTurn(paths, selfOwner(new Date())) === "taken") return;
   const input = takeInput(paths);
-  const profile = input.auth.kind === "proxy" && input.auth.azure ? azureProfile(harnessProfile(input)) : { ...harnessProfile(input), sessionMeta: SESSION_META[input.harness](root, existsSync) };
+  const profile = input.auth.kind === "proxy" && input.auth.azure ? azureProfile(harnessProfile(input), input.auth.access) : { ...harnessProfile(input), sessionMeta: SESSION_META[input.harness](root, existsSync) };
   await runDriver({
     paths,
     input: { ...input, cwd: workspaceOf(input) },

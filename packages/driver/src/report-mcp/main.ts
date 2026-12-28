@@ -16,6 +16,7 @@ const screenshotsDescription = (dir: string | undefined) =>
     : "Screenshots are not available in this turn. Leave this out.";
 
 // Flat object schemas: the model API refuses a top-level oneOf, so the waiting-needs-a-question rule is checked by StageReport after the call.
+const prEnabled = process.env.FACTORY_DISABLE_PR !== "1";
 const testsEnabled = process.env[TEST_ENV] === "1";
 const testTool = {
   name: "run_tests",
@@ -77,7 +78,7 @@ function toRequest(name: unknown, args: unknown): ReportRequest | TestRequest | 
     const request = TestRequest.safeParse({ tool: name, args });
     return request.success ? request.data : "Provide just the relative path of one test file.";
   }
-  const parsed = name === "report_stage" ? StageReport.safeParse(args) : name === "request_pr" ? PrRequestArgs.safeParse(args) : null;
+  const parsed = name === "report_stage" ? StageReport.safeParse(args) : name === "request_pr" && prEnabled ? PrRequestArgs.safeParse(args) : null;
   if (!parsed) return `There is no tool ${JSON.stringify(name)}.`;
   if (!parsed.success) return `Invalid arguments: ${z.prettifyError(parsed.error)}`;
   return name === "report_stage" ? { tool: "report_stage", args: parsed.data as StageReport } : { tool: "request_pr", args: parsed.data as PrRequest };
@@ -126,7 +127,7 @@ async function handle(message: { id?: string | number; method?: string; params?:
     case "ping":
       return send({ id, result: {} });
     case "tools/list":
-      return send({ id, result: { tools: tools(process.env[SCREENSHOTS_ENV]) } });
+      return send({ id, result: { tools: tools(process.env[SCREENSHOTS_ENV]).filter(t => prEnabled || t.name !== "request_pr") } });
     case "tools/call":
       return send({ id, result: await call(params) });
     default:

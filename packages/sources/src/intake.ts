@@ -1,5 +1,5 @@
-import { type ActorId, type HarnessChoice, type HarnessId, type RepoFullName, repoHarness, resolveHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
-import { type Claimed, claimJob, type Db, type Tx, enabledRepo, JobPruned, kickJob, kickWaitingJobs, reviveTurn } from "@factory/db";
+import { AZURE_MODEL, azureAllowed, type ActorId, type HarnessChoice, type HarnessId, type RepoFullName, repoHarness, resolveHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
+import { loadAzurePolicy, type Claimed, claimJob, type Db, type Tx, enabledRepo, JobPruned, kickJob, kickWaitingJobs, reviveTurn } from "@factory/db";
 
 export interface IntakeDeps {
   db: Db;
@@ -22,7 +22,7 @@ export interface IntakeRequest {
   holds?: (tx: Tx) => Promise<boolean>;
 }
 
-export type IntakeRefusal = "repo_unavailable" | "job_pruned";
+export type IntakeRefusal = "route_unavailable" | "repo_unavailable" | "job_pruned";
 
 export type IntakeResult = { kind: "claimed"; claimed: Claimed } | { kind: "refused"; reason: IntakeRefusal };
 
@@ -37,7 +37,9 @@ export async function intake(deps: IntakeDeps, req: IntakeRequest): Promise<Inta
     { from: "repo", value: repoHarness(repo.policy) },
     { from: "workspace", value: workspaceHarness(deps.settings) },
   ]);
-  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model, harnessFrom: from }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
+  const azure = process.env.FACTORY_PLATFORM === "azure";
+  if (azure ? !azureAllowed((await loadAzurePolicy(deps.db)).policy, harness, model) : harness === "copilot") return { kind: "refused", reason: "route_unavailable" };
+  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model: azure ? AZURE_MODEL : model, harnessFrom: from }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
     if (error instanceof JobPruned) return null;
     throw error;
   });

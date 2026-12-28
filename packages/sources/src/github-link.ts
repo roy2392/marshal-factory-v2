@@ -41,6 +41,7 @@ const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef, detail: RefusalD
   not_permitted: (ref, { repo }) => `Only people with write access to ${repo && repo !== ref.repo ? `${ref.repo} and ${repo}` : ref.repo} can file an issue with the factory.`,
   no_repo: (ref) => `The factory could not tell which repository ${ref.repo}#${ref.number} belongs to. A \`repo:\` label names a registered repository by its full name or its name.`,
   bad_label: (_, { note }) => `The factory could not read this issue's labels. ${neutralize(note ?? "")} Fix the labels, then add the \`factory\` label again.`,
+  route_unavailable: () => "This harness or model is unavailable. Ask the owner to check Settings → Harnesses.",
   job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
   too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };

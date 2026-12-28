@@ -498,6 +498,13 @@
       "when": 1798383431878,
       "tag": "0070_azure_review",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798445495938,
+      "tag": "0071_azure_harness_policy",
+      "breakpoints": true
     }
   ]
 }

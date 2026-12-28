@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
+import { loadAzurePolicy, saveAzurePolicy } from "./azure-policy";
 import { actorOf, TurnId } from "@factory/core";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
@@ -25,6 +26,15 @@ describeDb("Azure durable dispatch", () => {
   afterAll(async () => {
     await pg?.end();
     await temp?.drop();
+  });
+  test("workspace limits are versioned, repeated saves converge and stale tabs cannot override", async () => {
+    const { policy, revision } = await loadAzurePolicy(pg.db);
+    const by = actorOf("roy2392");
+    const next = { ...policy, jobCalls: 12 };
+    expect(await saveAzurePolicy(pg.db, by, revision, next)).toBe("saved");
+    expect(await saveAzurePolicy(pg.db, by, revision, next)).toBe("unchanged");
+    expect(await saveAzurePolicy(pg.db, by, revision, policy)).toBe("stale");
+    expect((await loadAzurePolicy(pg.db)).policy).toEqual(next);
   });
   test("concurrent starts deduplicate, one receiver wins, a lost worker cannot commit", async () => {
     const pool = pg.pool;

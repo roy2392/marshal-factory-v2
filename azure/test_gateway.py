@@ -85,7 +85,7 @@ class Ledger(unittest.IsolatedAsyncioTestCase):
             try:
                 conn.execute("set search_path to " + name)
                 conn.execute("""create table turns(id text,job text);
-                  create table marshal_active_turns(id text,job text,fingerprint text);
+                  create table marshal_active_turns(id text,job text,fingerprint text,harness text default 'claude',policy jsonb);
                   create table llm_calls(id text primary key,turn_id text,endpoint text,model text,
                    cost_nano_usd bigint,end_reason text,usage jsonb,settled_at timestamptz, upstream_status int);
                   insert into turns values ('turn','job');
@@ -113,3 +113,30 @@ class Ledger(unittest.IsolatedAsyncioTestCase):
                     await admit("revoked")
             finally:
                 conn.execute("drop schema " + name + " cascade")
+
+
+class MultiHarness(unittest.TestCase):
+    def test_copilot_cli_contract(self):
+        names = ("view", "grep", "glob", "create", "edit", "factory-report_stage", "factory-run_tests", "factory-request_pr")
+        payload = dict(model=MODEL, stream=True, max_tokens=64000, thinking={"type": "adaptive"},
+                       messages=[{"role": "user", "content": "test"}], tools=[dict(name=n) for n in names])
+        validate(payload, "copilot")
+        self.assertEqual(payload["max_tokens"], 4096)
+        self.assertNotIn("thinking", payload)
+        with self.assertRaises(Denied):
+            validate(payload, "claude")
+        for name in ("shell", "github-write", "mcp__factory__run_tests", "factory-run_tests"):
+            with self.assertRaises(Denied):
+                validate(dict(payload, tools=payload["tools"] + [dict(name=name)]), "copilot")
+
+    def test_budget_and_revocation(self):
+        from gateway import limits
+        access = dict(enabled=True, edit=True, runTests=True, requestPr=True)
+        policy = dict(copilot=access, jobCents=50, jobCalls=7)
+        self.assertEqual(limits(policy, "copilot", {}, 900000000), (500000000, 7))
+        self.assertEqual(limits(policy, "copilot", {}, 1000), (1000, 7))
+        for field, tool in (("enabled", "view"), ("edit", "create"), ("runTests", "factory-run_tests"), ("requestPr", "factory-request_pr")):
+            with self.assertRaises(Denied):
+                limits(dict(policy, copilot={**access, field: False}), "copilot", {"tools": [{"name": tool}]}, 500)
+        with self.assertRaises(Denied):
+            limits(None, "copilot", {}, 500)

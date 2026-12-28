@@ -1,4 +1,4 @@
-import { JobId } from "@factory/core";
+import { harnessLabel, JobId } from "@factory/core";
 import { approvePublication, pendingPublications } from "@factory/db";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -44,7 +44,7 @@ export default async function Publication({ params }: { params: Promise<{ id: st
         {pending.map(({ id, review }) => (
           <form key={id} action={approve.bind(null, job, id, review.digest)} className="space-y-4 rounded-lg border p-4">
             <h2 className="font-medium">{review.title}</h2>
-            <p className="text-xs text-muted-foreground">Azure ACA sandbox · Claude Code · GitHub Copilot via LiteLLM</p>
+            <p className="text-xs text-muted-foreground">Azure ACA sandbox · {view ? harnessLabel(view.harness.harness) : "Agent"} · GitHub Copilot via LiteLLM</p>
             <TestResults runs={view?.turns.find((turn) => turn.id === review.turn)?.tests} />
             <h3 className="font-medium">Agent proposal</h3>
             <p className="whitespace-pre-wrap break-words">{review.body}</p>

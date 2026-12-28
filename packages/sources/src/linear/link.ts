@@ -25,6 +25,7 @@ const REFUSALS: Readonly<Record<IngestRefusal, (detail: RefusalDetail) => string
   not_permitted: () => "The person who added the `factory` label may not file jobs with the factory. Guests and apps cannot, and neither can a member whose linked factory account has a role that cannot file.",
   no_repo: () => `The factory could not tell which repository this issue belongs to. Add one label from the \`${REPOSITORY_GROUP}\` group or a \`repo:\` label naming a registered repository, or ask the factory's owner to set a default repository, then remove and add the \`factory\` label again.`,
   bad_label: ({ note }) => `The factory could not read this issue's labels. ${neutralize(note ?? "")} Fix the labels, then remove and add the \`factory\` label again.`,
+  route_unavailable: () => "This harness or model is unavailable. Ask the owner to check Settings → Harnesses.",
   job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
   too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };

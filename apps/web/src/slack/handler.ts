@@ -121,6 +121,7 @@ const jobUrl = (deps: SlackDeps, externalId: string) => new URL(jobPath(jobId("s
 
 const SLACK_REFUSALS: Readonly<Record<IntakeRefusal, (repo: RepoFullName) => string>> = {
   repo_unavailable: (repo) => `${repo} is not an enabled repository any more. Pick another one.`,
+  route_unavailable: () => "This harness or model is unavailable. Ask the owner to check Settings → Harnesses.",
   job_pruned: () => "The factory already filed this job, and its history has since been deleted. Start a new one with /factory.",
 };
 

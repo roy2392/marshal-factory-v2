@@ -1,6 +1,6 @@
 # The turn contract: Phase 1 steps 4 to 7 (synthesis)
 
-The [Azure profile](azure.md) keeps ACP and the turn cursor. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
+The [Azure profile](azure.md) keeps ACP and the turn cursor. Copilot CLI requires an Azure grant and a validated tool policy. Both Azure harnesses refuse ACP permission escalations. The driver filters MCP capabilities and enforces proposal and test permissions at its socket. It restricts tool permissions, sends inference directly to private LiteLLM and adds a publication review before a branch push.
 
 One line: **the turn stream in Postgres is the only cursor.** The driver numbers every line of its log (`seq` 1, 2, 3, …). The ingester stores line `seq` on stream `turn:<turnId>` at stream version `seq`, so a duplicate hits an idempotency key and a gap hits a version fence. A retried or second task asks the database for the stream head and follows from there. The task is a pure step machine over facts, and every side effect has its fact on the attempt stream before or after it, as the table in §4.2 says.
 
@@ -153,7 +153,7 @@ packages/driver/    NEW. Two bundles for the sandbox plus one host module for th
   src/bin/core.ts   driverStep(): pure reducer (ACP lifecycle, normalization, coalescing, control, permission policy)
   src/bin/shell.ts  runDriver(): wires ACP SDK, LogWriter, report socket, control dir and agent process to driverStep
   src/bin/acp.ts    the ACP SDK connection. ACP wire types never leave this file and core.ts's private parser
-  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok)
+  src/bin/harness.ts HARNESS_PROFILES: one launch profile per HarnessId (Claude, Codex, Cursor, Grok, Azure Copilot CLI)
   src/bin/report-socket.ts  UDS server: ReportRequest in, ReportReply out
   src/bin/changes.ts        step 7: bounded change set written to a file
   src/report-mcp/main.ts    stdio MCP server (report_stage, request_pr) → UDS   → bundled to report-mcp.js
@@ -435,7 +435,7 @@ export const TurnInput = z.strictObject({
   resume: z.strictObject({ session_id: z.string().max(ID_MAX) }).nullable(),  // from the DB (attempts.session_id), never the sandbox. null in Phase 1
   cwd: z.string().regex(/^\/workspace\/[\w.-]+$/),
   model: z.string().max(100).nullable(),
-  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok"
+  harness: z.enum(HARNESS_IDS),                   // "claude" | "codex" | "cursor" | "grok" | "copilot"
   auth: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("proxy"), base_url: z.url(), token: /* LLM_TOKEN_PATTERN: sft1.<turn>.<mac> */ z.string() }),  // Claude only; derived from the turn id, so a retry uploads the same bytes
     z.strictObject({ kind: z.literal("api_key"), value: z.string() }),  // every harness: the stored API key

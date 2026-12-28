@@ -52,3 +52,21 @@ for path in /opt/factory /workspace /usr/local/bin; do
   if runuser -u runner -- test -w "$path"; then exit 1; fi
 done
 if command -v sudo >/dev/null && runuser -u runner -- sudo -n true; then exit 1; fi
+
+# Keep the platform-specific CLI and its license together. Verify before unpacking.
+archive=$(mktemp -d)
+trap 'rm -rf "$archive"' EXIT
+cd "$archive"
+npm pack --ignore-scripts @github/copilot-linux-x64@1.0.129 >/dev/null
+python3 -I - <<'PY'
+import base64, hashlib, pathlib
+with pathlib.Path("github-copilot-linux-x64-1.0.129.tgz").open("rb") as package:
+    digest = base64.b64encode(hashlib.file_digest(package, "sha512").digest()).decode()
+if digest != "1LcDFLzfkcIRhGK4nyaPLaASjb28THwld+Q1ZLLihVL1ok1AjRk0y7BRzvVvaefQnd1nDTAybAuq/6/XGqw8Rw==":
+    raise SystemExit("Unexpected Copilot CLI package")
+PY
+tar -xzf github-copilot-linux-x64-1.0.129.tgz --no-same-owner
+mv package /opt/copilot
+chmod -R a+rX,go-w /opt/copilot
+ln -s /opt/copilot/copilot /usr/local/bin/copilot
+runuser -u runner -- test -x /usr/local/bin/copilot

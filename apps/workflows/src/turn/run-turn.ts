@@ -1,3 +1,4 @@
+import { azureInstructions } from "@factory/core";
 import { nextTurnStep, openPrKey, type SandboxId, type TaskAttempt, TURN_DEADLINE_MS, type TurnId, type TurnOutcome, turnPrompt, type TurnProgress, type TurnStep } from "@factory/core";
 import { endTurnUnlessDecided, kickJob, kickWaitingJobs, loadPrHandoff, loadRepoRecipe, loadTurnProgress, recordPrResult, recordTurnFact, stopRequested, turnCostUsd } from "@factory/db";
 import { driverHost, type TurnAuth, type TurnInputFields, turnInputIssue } from "@factory/driver/host";
@@ -83,7 +84,7 @@ async function afterStepFailed(deps: TurnDeps, p: TurnProgress, step: ActiveStep
 const inputOf = (p: TurnProgress, cwd: string, auth: TurnAuth): TurnInputFields => ({
   turn_id: p.turn.id,
   input_id: p.turn.id,
-  prompt: turnPrompt(p.turn.kind, p.turn.baseRefresh ? `${p.turn.prompt}\n\norigin/main is at ${p.turn.baseRefresh.sha}.` : p.turn.prompt),
+  prompt: turnPrompt(p.turn.kind, p.turn.baseRefresh ? `${p.turn.prompt}\n\norigin/main is at ${p.turn.baseRefresh.sha}.` : p.turn.prompt, auth.kind === "proxy" && auth.azure && auth.access ? azureInstructions(auth.access) : undefined),
   resume: p.turn.resume ? { session_id: p.turn.resume.sessionId } : null,
   cwd,
   model: auth.kind === "proxy" && auth.azure ? "claude-sonnet-5.5" : p.turn.model,

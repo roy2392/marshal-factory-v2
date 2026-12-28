@@ -400,6 +400,9 @@ class Step {
         const chunk = Chunk.safeParse(raw);
         if (!chunk.success) return this.unknown(kind, "bad_update");
         const content = chunk.data.content;
+        if (this.turn.profile.harness === "copilot" && kind === "agent_message_chunk" && content.type === "text" && /^Error: (?:Authentication failed with provider|Failed to (?:connect|send)|Provider error|API error|Request failed)/i.test(content.text ?? "")) {
+          return this.fail("gateway_refused", "Copilot CLI could not complete the private gateway request. Check usage and policy.");
+        }
         if (content.type === "text" && content.text) this.chunk(kind === "agent_message_chunk" ? "assistant" : "thought", content.text, now);
         return;
       }

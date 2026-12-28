@@ -1,5 +1,5 @@
-import { can, repoHarness, resolveHarness, setupRemaining, workspaceHarness } from "@factory/core";
-import { listConnections, listRepos, loadSettings } from "@factory/db";
+import { AZURE_HARNESSES, can, repoHarness, resolveHarness, setupRemaining, workspaceHarness } from "@factory/core";
+import { loadAzurePolicy, listConnections, listRepos, loadSettings } from "@factory/db";
 import { GitBranchIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -23,6 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const me = await requirePrincipal();
   const azure = process.env.FACTORY_PLATFORM === "azure";
+  const routes = azure ? (await loadAzurePolicy(db().db)).policy : null;
   const mayChangeSettings = can(me.role, "change_settings");
   const [connections, repos, settings, steps] = await Promise.all([listConnections(db().db), listRepos(db().db), loadSettings(db().db), mayChangeSettings ? setupSteps() : []]);
   const next = homeSetupStep(steps);
@@ -35,8 +36,8 @@ export default async function Home() {
       <section aria-label="New job" className="flex flex-col">
         {enabled.length > 0 ? (
           <>
-            <NewJobForm azure={azure} submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
-            {azure ? <p className="mt-6 text-center text-xs text-muted-foreground">Azure ACA sandbox · Owner review before PR publication · Separate merge approval</p> : <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>}
+            <NewJobForm azure={routes ? AZURE_HARNESSES.filter(id => routes[id].enabled) : false} submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
+            {azure ? <p className="mt-6 text-center text-xs text-muted-foreground">Azure ACA · GitHub Copilot via LiteLLM · Owner review before publication and merge</p> : <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>}
           </>
         ) : (
           <>

@@ -7,12 +7,16 @@ GRANT USAGE ON SCHEMA drizzle TO marshal_web, marshal_worker;
 GRANT SELECT ON drizzle.__drizzle_migrations TO marshal_web, marshal_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO marshal_web, marshal_worker;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO marshal_web, marshal_worker;
+REVOKE UPDATE, DELETE ON azure_policies FROM marshal_web;
+REVOKE INSERT, UPDATE, DELETE ON azure_policies FROM marshal_worker;
 REVOKE ALL ON azure_turns, azure_sandboxes FROM marshal_web;
 
 -- A gateway compromise must not grant access to the event payloads, credentials or job descriptions.
 CREATE OR REPLACE VIEW marshal_active_turns WITH (security_barrier = true) AS
-select a.fingerprint,t.id,t.job from azure_turns a join turns t on t.id=a.turn join jobs j on j.id=t.job
-where j.harness='claude' and t.state='running' and t.credential='proxy'
+select a.fingerprint,t.id,t.job,j.harness,
+       (select policy from azure_policies order by revision desc limit 1) as policy
+from azure_turns a join turns t on t.id=a.turn join jobs j on j.id=t.job
+where j.harness in ('claude','copilot') and (t.model is null or t.model='claude-sonnet-5-5') and t.state='running' and t.credential='proxy'
 and j.attempt=t.attempt and j.stop_requested_at is null and t.deadline>clock_timestamp()
 and not exists(select 1 from llm_closed_turns c where c.turn_id=t.id)
 and exists(select 1 from azure_runs r where r.id::text=t.run_id and r.task='runTurn'

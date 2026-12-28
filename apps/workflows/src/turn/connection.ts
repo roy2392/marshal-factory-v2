@@ -1,5 +1,5 @@
-import { type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
-import { type ConnectionSecret, loadPinnedRecipe } from "@factory/db";
+import { azureAllowed, azureHarness, type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
+import { type ConnectionSecret, loadAzurePolicy, loadPinnedRecipe } from "@factory/db";
 import { CREDS_ROOT, driverHost, FACTORY_ROOT, handedLoginSha256, LOGIN_FILE_ABSENT, loginSha256, LoginText, readLoginFileCommand, type TurnAuth, turnPaths } from "@factory/driver/host";
 import type { NetworkPolicy } from "@factory/sandbox";
 import { z } from "zod";
@@ -15,9 +15,11 @@ export type JobPolicy = { kind: "ready"; policy: NetworkPolicy; credential: Cred
 export async function jobPolicy(deps: TurnDeps, p: TurnProgress): Promise<JobPolicy> {
   const { harness } = p.job;
   if (deps.llm.azureGrant) {
-    if (harness !== "claude" || (p.turn.model && p.turn.model !== "claude-sonnet-5-5")) return {kind:"not_connected"};
+    const { policy } = await loadAzurePolicy(deps.db);
+    if (!azureHarness(harness) || !azureAllowed(policy, harness, p.turn.model)) return { kind: "not_connected" };
     return {kind:"ready",policy:deps.networkPolicy,credential:"proxy"};
   }
+  if (harness === "copilot") return { kind: "not_connected" };
   const credential = turnCredentialSource(harness, await deps.connections.method(harness), null);
   if (!credential) return { kind: "not_connected" };
   const recipeHosts = p.setup.state === "none" ? [] : recipeEgress(await loadPinnedRecipe(deps.db, p.setup.recipe));
@@ -32,11 +34,13 @@ export type TurnCredential = { kind: "ready"; source: CredentialSource; auth: Tu
 export async function turnCredential(deps: TurnDeps, p: TurnProgress): Promise<TurnCredential> {
   const { harness } = p.job;
   if (deps.llm.azureGrant) {
-    if (harness !== "claude" || (p.turn.model && p.turn.model !== "claude-sonnet-5-5")) return {kind:"not_connected"};
+    const { policy } = await loadAzurePolicy(deps.db);
+    if (!azureHarness(harness) || !azureAllowed(policy, harness, p.turn.model)) return { kind: "not_connected" };
     const token=deps.llm.tokenFor(p.turn.id);
     await deps.llm.azureGrant(p.turn.id,token);
-    return {kind:"ready",source:"proxy",auth:{kind:"proxy",azure:true,base_url:deps.llm.baseUrl,token},loginSignedInAt:null};
+    return {kind:"ready",source:"proxy",auth:{kind:"proxy",azure:true,access:policy[harness],base_url:deps.llm.baseUrl,token},loginSignedInAt:null};
   }
+  if (harness === "copilot") return { kind: "not_connected" };
   const opened = await deps.connections.open(harness);
   const stored = opened?.secret.method ?? null;
   const source = turnCredentialSource(harness, stored, p.sandbox.state === "attached" ? p.sandbox.credential : null);

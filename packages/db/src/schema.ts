@@ -757,3 +757,11 @@ export const azureSandboxes = pgTable("azure_sandboxes", {
   created: timestamp("created", {withTimezone:true}).notNull().defaultNow(),
   ended: timestamp("ended", {withTimezone:true}),
 }, t => [index("azure_sandbox_name").on(t.name)]);
+
+// Append-only workspace policy revisions. The gateway reads only the active row via its restricted view.
+export const azurePolicies = pgTable("azure_policies", {
+  revision: integer("revision").primaryKey(),
+  policy: jsonb("policy").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});

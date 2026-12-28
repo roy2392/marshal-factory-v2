@@ -1,4 +1,4 @@
-import { API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
+import { AzureAccess, API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
 import { ID_MAX, MODEL_MAX, PrRequest, StageReport, TEXT_MAX } from "@factory/events";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
@@ -80,7 +80,7 @@ export const readLoginFileCommand = (credsRoot: string, provider: LoginProviderI
   `${user ? `runuser -u ${quote(user)} -- ` : ""}sh -c '[ -f "$1" ] || exit ${LOGIN_FILE_ABSENT}; head -c ${LOGIN_TEXT_MAX + 1} "$1"' sh ${quote(loginFilePath(credsRoot, provider))}`;
 
 export const TurnAuth = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("proxy"), azure: z.literal(true).optional(), base_url: z.url({ protocol: /^https?$/ }), token: z.string().regex(new RegExp(`^${LLM_TOKEN_PATTERN.source}$`), "expected a turn token") }),
+  z.strictObject({ kind: z.literal("proxy"), azure: z.literal(true).optional(), access: AzureAccess.optional(), base_url: z.url({ protocol: /^https?$/ }), token: z.string().regex(new RegExp(`^${LLM_TOKEN_PATTERN.source}$`), "expected a turn token") }),
   z.strictObject({ kind: z.literal("api_key"), value: z.string().min(API_KEY_LIMITS.min).max(API_KEY_LIMITS.max) }),
   z.strictObject({ kind: z.literal("file"), text: LoginText }),
   z.strictObject({ kind: z.literal("oauth_token"), value: z.string().max(API_KEY_LIMITS.max).regex(SETUP_TOKEN_PATTERN, "expected a claude setup-token token") }),
@@ -88,6 +88,7 @@ export const TurnAuth = z.discriminatedUnion("kind", [
 export type TurnAuth = z.infer<typeof TurnAuth>;
 
 export const AUTH_KINDS: { readonly [H in HarnessId]: readonly TurnAuth["kind"][] } = {
+  copilot: ["proxy"],
   claude: ["proxy", "api_key", "oauth_token"],
   codex: ["api_key", "file"],
   cursor: ["api_key", "file"],
@@ -105,7 +106,8 @@ const TurnInputFields = z.strictObject({
   harness: z.enum(HARNESS_IDS),
 });
 
-export const TurnInput = TurnInputFields.extend({ auth: TurnAuth }).refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind), {
+export const TurnInput = TurnInputFields.extend({ auth: TurnAuth }).refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind) &&
+  (input.harness !== "copilot" || (input.auth.kind === "proxy" && input.auth.azure === true && input.auth.access?.enabled === true)), {
   message: "the harness does not take this kind of credential",
   path: ["auth", "kind"],
 });

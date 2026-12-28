@@ -1,5 +1,5 @@
-import { HARNESS_IDS, HARNESSES, type HarnessId, offersModel, type Principal, RepoFullName, turnCredentialSource } from "@factory/core";
-import { connectionMethod, type Db } from "@factory/db";
+import { azureAllowed, HARNESS_IDS, HARNESSES, type HarnessId, offersModel, type Principal, RepoFullName, turnCredentialSource } from "@factory/core";
+import { loadAzurePolicy, connectionMethod, type Db } from "@factory/db";
 import { TASK_MAX } from "@factory/events";
 import { intake, type IntakeDeps, type IntakeRefusal, type IntakeResult, uuidOf } from "@factory/sources";
 import { z } from "zod";
@@ -19,11 +19,14 @@ export const NewJobForm = z
 export type NewJobForm = z.infer<typeof NewJobForm>;
 
 /** A turn on a harness with no credential ends `failed_not_connected`, so nothing may start on one or make it a default. */
-export const harnessConnected = async (db: Db, harness: HarnessId): Promise<boolean> => turnCredentialSource(harness, await connectionMethod(db, harness), null) !== null;
+export async function harnessConnected(db: Db, harness: HarnessId, model: string | null = null): Promise<boolean> {
+  if (process.env.FACTORY_PLATFORM === "azure") return azureAllowed((await loadAzurePolicy(db)).policy, harness, model);
+  return harness !== "copilot" && turnCredentialSource(harness, await connectionMethod(db, harness), null) !== null;
+}
 
 export async function notConnected(db: Db, form: NewJobForm): Promise<string | null> {
-  if (process.env.FACTORY_PLATFORM === "azure" && ((form.harness && form.harness !== "claude") || (form.model && form.model !== "claude-sonnet-5-5"))) return "Azure currently supports Claude Code with Sonnet 5.5 only.";
-  if (form.harness === undefined || (await harnessConnected(db, form.harness))) return null;
+  if (form.harness === undefined || (await harnessConnected(db, form.harness, form.model))) return null;
+  if (process.env.FACTORY_PLATFORM === "azure") return "This route is unavailable. Choose an enabled harness and Sonnet 5.5.";
   return `${HARNESSES[form.harness].label} is not connected. Connect it on the Connect page first.`;
 }
 
@@ -32,9 +35,10 @@ export const unconnectedDefault = (harness: HarnessId) => `${HARNESSES[harness].
 
 export const START_REFUSALS: Readonly<Record<IntakeRefusal, (form: NewJobForm) => string>> = {
   repo_unavailable: (form) => `${form.repo} is not a registered, enabled repository. Pick one from the list.`,
+  route_unavailable: () => "This harness or model is unavailable. Ask the owner to check Settings → Harnesses.",
   job_pruned: () => "This form already started a job, and that job's history has since been deleted. Reload the page to file a new job.",
 };
 
 export function startJob(deps: IntakeDeps, me: Principal, form: NewJobForm): Promise<IntakeResult> {
-  return intake(deps, { source: "dashboard", externalId: uuidOf(form.submissionId, form.task), task: form.task, repo: form.repo, by: me.actor, ...(process.env.FACTORY_PLATFORM === "azure" ? { harness: "claude" as const, model: "claude-sonnet-5-5" } : {harness:form.harness, model:form.model}) });
+  return intake(deps, { source: "dashboard", externalId: uuidOf(form.submissionId, form.task), task: form.task, repo: form.repo, by: me.actor, harness: form.harness, model: form.model });
 }

@@ -1,5 +1,5 @@
-import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
-import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
+import { AZURE_HARNESSES, can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { loadAzurePolicy, type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
 import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -78,7 +78,7 @@ function Sources({ r, now }: { r: HealthReadings; now: Date }) {
 
 /** Which harnesses can run, and on what: the server key runs Claude Code with no saved connection. */
 function connectionsReading(r: HealthReadings): string {
-  if (process.env.FACTORY_PLATFORM === "azure") return "Claude Code · GitHub Copilot";
+  if (process.env.FACTORY_PLATFORM === "azure") return "GitHub Copilot via LiteLLM";
   const runs = [...(r.serverKey ? [`${HARNESSES.claude.label} on the server key`] : []), ...r.connections.map((c) => `${HARNESSES[c.provider].label} on ${METHOD_ON[c.method]}`)];
   return runs.length > 0 ? runs.join(" · ") : "No harness can run";
 }
@@ -86,7 +86,7 @@ function connectionsReading(r: HealthReadings): string {
 function Connections({ r, now }: { r: HealthReadings; now: Date }) {
   if (process.env.FACTORY_PLATFORM === "azure") return (
     <Rows>
-      <dt>Configured route</dt><dd>Claude Code · Sonnet 5.5 via private LiteLLM</dd>
+      <dt>Configured route</dt><dd>Sonnet 5.5 via private LiteLLM</dd>
       <dt>Model provider</dt><dd>GitHub Copilot · GitHub App</dd>
     </Rows>
   );
@@ -226,6 +226,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const now = new Date();
   const [r, overview, history, { base }] = await Promise.all([healthReadings(now, { askGitHub: owner }), owner ? newestBaseSnapshotOverview(db().db) : null, snapshotHistory(db().db, BUILD_SLOTS), searchParams]);
   const azure = process.env.FACTORY_PLATFORM === "azure";
+  const routes = azure ? (await loadAzurePolicy(db().db)).policy : null;
+  const enabled = routes ? AZURE_HARNESSES.filter(id => routes[id].enabled).map(id => HARNESSES[id].label) : [];
   const health = healthOf(r, now);
   const latestCall = azure ? (await db().pool.query<{ settled_at: Date; succeeded: boolean }>(
     "select settled_at, upstream_status = 200 and end_reason = 'complete' as succeeded from llm_calls where endpoint='messages' and settled_at is not null order by settled_at desc limit 1",
@@ -234,6 +236,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     health.connections = latestCall?.succeeded
       ? { level: "ok", reasons: [] }
       : { level: "warn", reasons: [latestCall ? "The latest settled model call did not complete successfully." : "No settled model call recorded yet."] };
+    if (!enabled.length) health.connections = { level: "warn", reasons: ["All harnesses are disabled."] };
     health.reconcile.reasons = health.reconcile.reasons.map((reason) =>
       reason.replaceAll("factory-reconcile Cron Job on Render", "Azure ACA worker").replaceAll("factory-reconcile Cron Job", "Azure ACA scheduler").replaceAll("Check it on Render.", "Check the Azure ACA worker."));
     health.sandboxes.reasons = health.sandboxes.reasons.map((reason) =>
@@ -264,7 +267,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       title: "Provider connections",
       description: azure ? "Configured route and latest settled model call. No active probe." : "The harnesses a job can run on.",
       ...health.connections,
-      reading: connectionsReading(r),
+      reading: azure ? enabled.join(" · ") || "All harnesses disabled" : connectionsReading(r),
       // Provider connections are configuration: with only the server's key nothing was ever saved, which is not a missing reading.
       updated: azure ? whenOr(latestCall?.settled_at, now) : lastSaved ? <When at={lastSaved} now={now} /> : null,
       detail: <><Connections r={r} now={now} />{azure && latestCall && <p className="text-xs">Latest settled call · {latestCall.succeeded ? "Completed" : "Unsuccessful"}</p>}</>,
