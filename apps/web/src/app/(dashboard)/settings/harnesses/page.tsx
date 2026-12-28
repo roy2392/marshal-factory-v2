@@ -15,6 +15,18 @@ export const dynamic = "force-dynamic";
 
 export default async function HarnessesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; provider?: string | string[] }> }) {
   await requireCan("change_settings");
+  if (process.env.FACTORY_PLATFORM === "azure") {
+    return (
+      <>
+        <SettingsHeader title="Harnesses" description="The staging route is managed by the factory." />
+        <section className="space-y-2 rounded-xl border bg-card p-5 text-sm">
+          <h2 className="font-medium">Claude Code · Sonnet 5.5</h2>
+          <p>GitHub Copilot via private LiteLLM · GitHub App authentication</p>
+          <p className="text-muted-foreground">Claude Code runs focused Bun tests in an isolated Azure ACA sandbox. PR publication requires owner review.</p>
+        </section>
+      </>
+    );
+  }
   const { result, provider } = await searchParams;
   const notice = noticeOf(result, provider);
   const [connectionRows, loginRows] = await Promise.all([listConnections(db().db), latestLogins(db().db)]);

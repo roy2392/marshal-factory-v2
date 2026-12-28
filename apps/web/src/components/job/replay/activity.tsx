@@ -1,5 +1,6 @@
 "use client";
 
+import { useAzure } from "@/components/platform";
 import { type CredentialSource, type ExternalSource, JobId, sourceRefOf, type StoredCause } from "@factory/core";
 import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence, shortShas } from "@factory/events";
 import {
@@ -230,6 +231,7 @@ function TurnSpend({ metering }: { metering: Extract<TurnMark, { phase: "ended" 
 }
 
 function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
+  const azure = useAzure();
   const { mark } = item;
   switch (mark.phase) {
     case "requested":
@@ -249,8 +251,8 @@ function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
       return (
         <Line entry={entry} icon={PlayIcon}>
           <span className="text-muted-foreground">
-            Turn {item.n} started in a Render sandbox <span className="font-mono text-[11px]">{mark.sandboxId}</span>
-            {mark.credential ? <span data-credential={mark.credential}>, {CREDENTIAL_USE[mark.credential]}</span> : null}
+            Turn {item.n} started in {azure ? "an Azure ACA" : "a Render"} sandbox <span className="font-mono text-[11px]">{mark.sandboxId}</span>
+            {mark.credential ? <span data-credential={mark.credential}>, {azure && mark.credential === "proxy" ? "using GitHub Copilot via LiteLLM" : CREDENTIAL_USE[mark.credential]}</span> : null}
           </span>
         </Line>
       );

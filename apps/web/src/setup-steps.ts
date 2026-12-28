@@ -5,5 +5,18 @@ import { db, sealingKey } from "./services";
 
 export async function setupSteps(): Promise<SetupStep[]> {
   const me = await requirePrincipal();
-  return setupChecklist(await loadSetupFacts(db().db, sealingKey(), process.env.FACTORY_PLATFORM === "azure" || Boolean(process.env.ANTHROPIC_API_KEY), me.id));
+  const steps = setupChecklist(await loadSetupFacts(db().db, sealingKey(), process.env.FACTORY_PLATFORM === "azure" || Boolean(process.env.ANTHROPIC_API_KEY), me.id));
+  if (process.env.FACTORY_PLATFORM !== "azure") return steps;
+  return steps.map((step) => {
+    switch (step.id) {
+      case "backup_key":
+        return { ...step, detail: step.state === "done" ? "Backup confirmed." : "Verify the Azure Key Vault recovery plan for sealed credentials." };
+      case "provider":
+        return { ...step, title: "GitHub Copilot via LiteLLM", action: "View harness", detail: "Claude Code · Sonnet 5.5" };
+      case "base_snapshot":
+        return { ...step, title: "Prepare the Azure ACA sandbox image", detail: step.state === "done" ? "Private disk image registered." : "Check the private disk image and worker configuration." };
+      default:
+        return step;
+    }
+  });
 }

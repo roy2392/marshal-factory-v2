@@ -1,5 +1,6 @@
 "use client";
 
+import { useAzure } from "@/components/platform";
 import { ANSWER_TEXT_MAX, answerText, type CardQuestion, JOB_LIMITS, type QuestionId, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
@@ -322,17 +323,18 @@ function heldOr(offer: true | No, shown: boolean): No | null | "hidden" {
 const KEPT_SANDBOX_DAYS = JOB_LIMITS.keptSandboxMs / 86_400_000;
 
 /** A stopped job is a failed one, so the reactor keeps its sandbox as it keeps any failed job's. */
-export const stoppingText = (sandbox: boolean) =>
-  sandbox ? `Stopping. The turn ends, then the job stops. Its Render sandbox is kept for ${KEPT_SANDBOX_DAYS} days.` : "Stopping. The turn ends, then the job stops.";
+export const stoppingText = (sandbox: boolean, azure = false) =>
+  sandbox ? `Stopping. The turn ends, then the job stops. Its ${azure ? "Azure ACA" : "Render"} sandbox is kept for ${KEPT_SANDBOX_DAYS} days.` : "Stopping. The turn ends, then the job stops.";
 
 /** The message box and Interrupt. Their states come from the facts in the view, never from an action's return value. Stop lives in the job's header. */
 export function JobControls({ job, view }: { job: string; view: JobView }) {
   const can = jobActions(actsOf(view), useMe());
+  const azure = useAzure();
   if (isStopping(view)) {
     return (
       <p className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] text-muted-foreground" aria-live="polite">
         <Spinner className="size-3.5" />
-        {stoppingText(actsOf(view).sandbox !== "none")}
+        {stoppingText(actsOf(view).sandbox !== "none", azure)}
       </p>
     );
   }

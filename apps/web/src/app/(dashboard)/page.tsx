@@ -36,7 +36,7 @@ export default async function Home() {
         {enabled.length > 0 ? (
           <>
             <NewJobForm azure={azure} submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
-            {azure ? <p className="mt-6 text-center text-xs text-muted-foreground">Azure sandbox · Owner approval required before merge</p> : <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>}
+            {azure ? <p className="mt-6 text-center text-xs text-muted-foreground">Azure ACA sandbox · Owner review before PR publication · Separate merge approval</p> : <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>}
           </>
         ) : (
           <>

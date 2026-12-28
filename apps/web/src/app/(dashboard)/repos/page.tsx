@@ -437,6 +437,9 @@ const ON_BASE = "Jobs start from the base snapshot.";
  * only makes setup faster.
  */
 function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName; hasRecipe: boolean; invalid: boolean; overview: WarmSnapshotOverview | null }) {
+  if (process.env.FACTORY_PLATFORM === "azure") {
+    return <p className="text-muted-foreground text-sm">Each attempt starts in a separate Azure ACA sandbox from the private disk image.</p>;
+  }
   const newest = overview?.newest ?? null;
   const ready = overview?.ready ?? null;
   const stale = overview?.stale ?? null;

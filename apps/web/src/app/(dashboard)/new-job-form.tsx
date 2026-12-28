@@ -254,7 +254,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
           <div className="flex items-center gap-1 p-2 ps-2.5">
             <input type="hidden" name="harness" value={harness} />
             <input type="hidden" name="model" value={model} />
-            {azure ? <span className="flex items-center gap-1.5 px-2 text-xs"><HarnessLogo harness="claude" className="size-3.5" />Claude Code · Sonnet 5.5 via Copilot</span> : <Select
+            {azure ? <span className="flex items-center gap-1.5 px-2 text-xs"><HarnessLogo harness="claude" className="size-3.5" />Claude Code · Sonnet 5.5 via GitHub Copilot</span> : <Select
               value={choiceOf(harness, model)}
               readOnly={pending}
               onValueChange={(value) => {

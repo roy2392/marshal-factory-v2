@@ -87,9 +87,14 @@ export function Page({ title, crumb, parent, actions, trail, summary, width = "3
             <Kbd>[</Kbd>
             sidebar
           </span>
-          <RenderCredit className="shrink-0">
+          {process.env.FACTORY_PLATFORM === "azure" ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5" title="Azure Container Apps · Private LiteLLM gateway">
+              <span className="size-2 rounded-sm bg-sky-500" aria-hidden /> Azure ACA
+              <span className="hidden sm:inline">· GitHub Copilot</span>
+            </span>
+          ) : <RenderCredit className="shrink-0">
             <span className="hidden sm:inline">Runs on </span>Render
-          </RenderCredit>
+          </RenderCredit>}
         </span>
       </footer>
     </>

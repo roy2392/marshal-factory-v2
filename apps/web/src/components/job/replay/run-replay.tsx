@@ -1,5 +1,7 @@
 "use client";
 
+import { TestResults } from "../test-results";
+import { useAzure } from "@/components/platform";
 import { HARNESS_FROM_TEXT, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, modelLabel, parseCursor, totalTokens } from "@factory/core";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, useSpring, useTransform } from "motion/react";
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileDiffIcon, GitPullRequestIcon, HandIcon, MinusIcon, SquareIcon, XIcon } from "lucide-react";
@@ -422,6 +424,7 @@ function HeaderError({ message, onDismiss }: { message: string | null; onDismiss
 }
 
 function Header({ job, view, status, now, liveSince, titled }: { job: string; view: JobView; status: FeedStatus; now: number; liveSince: number | null; titled: boolean }) {
+  const azure = useAzure();
   const turn = latestTurn(view);
   const total = jobModel(view);
   const acts = actsOf(view);
@@ -453,10 +456,10 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
           <p className={META}>
             <span data-credential={turn?.credential ?? undefined} title={view.harnessFrom ? `Harness ${HARNESS_FROM_TEXT[view.harnessFrom]}` : undefined}>
               {harnessLine(view.harness)}
-              {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
+              {turn?.credential ? ` · ${azure && turn.credential === "proxy" ? "GitHub Copilot" : CREDENTIAL_TEXT[turn.credential]}` : null}
             </span>
             <span className="tabular-nums">Attempt {view.attempt}</span>
-            {sandbox !== "none" ? <span data-sandbox={sandbox}>{sandbox === "kept" ? "Render sandbox kept" : "Render sandbox"}</span> : null}
+            {sandbox !== "none" ? <span data-sandbox={sandbox}>{azure ? "Azure ACA" : "Render"} sandbox{sandbox === "kept" ? " kept" : ""}</span> : null}
             {!turn && view.stage === "queued" ? (
               <WaitingForSlot />
             ) : turn && isTerminalTurn(turn.state) ? (
@@ -472,6 +475,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
             ) : null}
             <Connection status={status} />
           </p>
+          {azure ? <TestResults compact runs={turn?.tests} /> : null}
         </div>
       </div>
       <div className="flex w-full flex-col items-start gap-2 @4xl:ms-auto @4xl:w-auto @4xl:flex-row @4xl:items-center">
